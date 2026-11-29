@@ -19,7 +19,7 @@ from .context import ContextManager
 from .retry import RetryPolicy
 from .runtime import AgentResult, repair_pending_tool_calls, response_text, run_tool_loop_async
 from .tokens import TokenCounter
-from .toolboxes.shell import redact_secrets
+from .toolboxes.shell import redact_value
 
 
 logger = logging.getLogger(__name__)
@@ -288,7 +288,7 @@ class AgentSession:
         if self.transcript_path is None:
             return
         try:
-            encoded = redact_secrets(json.dumps(event, ensure_ascii=False, default=str))
+            encoded = json.dumps(redact_value(event), ensure_ascii=False, default=str)
             with self.transcript_path.open("a", encoding="utf-8") as fh:
                 fh.write(encoded + "\n")
                 fh.flush()

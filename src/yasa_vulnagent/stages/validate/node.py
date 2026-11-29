@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -77,6 +78,100 @@ def _unique_image_tag(repository: Path, run_id: str) -> str:
     slug = re.sub(r"[^a-z0-9-]+", "-", repository.name.lower()).strip("-")[:20] or "repo"
     short_run = re.sub(r"[^a-z0-9]+", "", run_id.lower())[-8:] or "run"
     return f"yasa-validate-{slug}-{short_run}:latest"
+
+
+def _call_build_image(
+    docker: Any,
+    dockerfile: Path,
+    context_dir: Path,
+    image_tag: str,
+    *,
+    timeout: int,
+    labels: dict[str, str],
+) -> dict[str, Any]:
+    try:
+        params = inspect.signature(docker.build_image).parameters
+        if "labels" in params:
+            return docker.build_image(dockerfile, context_dir, image_tag, timeout=timeout, labels=labels)
+    except (TypeError, ValueError):
+        pass
+    return docker.build_image(dockerfile, context_dir, image_tag, timeout=timeout)
+
+
+def _call_run_in_container(
+    docker: Any,
+    image_tag: str,
+    command: str,
+    *,
+    timeout: int,
+    run_id: str,
+) -> dict[str, Any]:
+    try:
+        params = inspect.signature(docker.run_in_container).parameters
+        if "run_id" in params:
+            return docker.run_in_container(image_tag, command, timeout=timeout, run_id=run_id)
+    except (TypeError, ValueError):
+        pass
+    return docker.run_in_container(image_tag, command, timeout=timeout)
+
+
+def _apply_image_cleanup(
+    *,
+    docker: Any,
+    env_state: dict[str, Any],
+    cleanup_mode: str,
+    status: str,
+    deferred_count: int,
+    run_file: str,
+    workspace: WorkspaceStore,
+) -> None:
+    image_tag = str(env_state.get("image_tag") or "").strip()
+    image_id = str(env_state.get("image_id") or "").strip()
+    if not image_tag or not image_id:
+        return
+    env_state["cleanup_policy"] = cleanup_mode
+    env_state["cleanup_command"] = f"docker rmi {image_tag}"
+    size_label = str(env_state.get("size_human") or "unknown")
+
+    should_remove = cleanup_mode == "always" or (
+        cleanup_mode == "on_complete" and status == "complete" and deferred_count == 0
+    )
+    remove_fn = getattr(docker, "remove_image", None)
+    if should_remove and callable(remove_fn):
+        res = remove_fn(image_tag)
+        if res.get("ok"):
+            env_state["cleaned_up"] = True
+            logger.info(
+                "validate.docker image cleaned up policy=%s tag=%s id=%s size=%s",
+                cleanup_mode,
+                image_tag,
+                image_id[:19],
+                size_label,
+            )
+        else:
+            env_state["cleaned_up"] = False
+            logger.warning(
+                "validate.docker image cleanup failed tag=%s error=%s",
+                image_tag,
+                res.get("error") or res.get("text", "")[:200],
+            )
+    else:
+        env_state["cleaned_up"] = False
+        hint = (
+            f"yasa-vulnagent cleanup --run-file {run_file}"
+            if run_file
+            else f"docker rmi {image_tag}"
+        )
+        logger.info(
+            "validate.docker image retained policy=%s tag=%s id=%s size=%s cleanup='docker rmi %s' or '%s'",
+            cleanup_mode,
+            image_tag,
+            image_id[:19],
+            size_label,
+            image_tag,
+            hint,
+        )
+    workspace.set_kv("environment_state", env_state)
 
 
 @trace_node("workflow.validate")
@@ -163,7 +258,7 @@ def run_stage(
             for item in selected:
                 workspace.update_validation(finding_id=item["finding_id"], validation_status="not_run", payload={})
 
-        status, message, env_state, sessions_snap = run_coroutine(
+        status, message, env_state, sessions_snap, docker = run_coroutine(
             _run_validate_async(
                 repository=repository,
                 run_id=run_id,
@@ -177,6 +272,15 @@ def run_stage(
         )
         updated_findings = [workspace.get_finding(f["finding_id"]) or f for f in selected]
         deferred_count = max(0, total_eligible - len(selected))
+        _apply_image_cleanup(
+            docker=docker,
+            env_state=env_state,
+            cleanup_mode=settings.docker.docker_cleanup,
+            status=status,
+            deferred_count=deferred_count,
+            run_file=str(working_state.get("run_file") or ""),
+            workspace=workspace,
+        )
         counts = {
             "total_eligible": total_eligible,
             "selected": len(updated_findings),
@@ -288,35 +392,59 @@ async def _prepare_environment(
         "ready": False,
         "image_tag": image_tag,
         "image_id": "",
+        "size_bytes": 0,
+        "size_human": "",
+        "cleanup_command": f"docker rmi {image_tag}",
         "repo_commit": current_commit,
         "attempts": 0,
         "last_build_ok": False,
         "smoke_ok": False,
         "smoke_exec_id": "",
+        "superseded_images_removed": [],
     }
 
     def build_docker_image(dockerfile_content: str) -> dict[str, Any]:
         if env_result["attempts"] >= 3:
             return {"ok": False, "error": "maximum 3 docker build attempts reached"}
+        previous_image_id = str(env_result.get("image_id") or "")
         env_result["attempts"] += 1
         df_path = env_dir / "Dockerfile"
         df_path.write_text(dockerfile_content, encoding="utf-8")
-        res = docker.build_image(
-            df_path, repository, image_tag, timeout=min(600, settings.infra.command_timeout * 2)
+        res = _call_build_image(
+            docker,
+            df_path,
+            repository,
+            image_tag,
+            timeout=min(600, settings.infra.command_timeout * 2),
+            labels={"yasa.run_id": run_id, "yasa.repo": repository.name},
         )
         env_result["last_build_ok"] = bool(res.get("ok"))
         env_result["smoke_ok"] = False
         if res.get("ok"):
+            inspect_info_fn = getattr(docker, "inspect_image_info", None)
             inspect_fn = getattr(docker, "inspect_image_id", None)
-            env_result["image_id"] = str(
-                res.get("image_id") or (inspect_fn(image_tag) if callable(inspect_fn) else "") or ""
+            info = inspect_info_fn(image_tag) if callable(inspect_info_fn) else {}
+            new_image_id = str(
+                res.get("image_id")
+                or info.get("image_id")
+                or (inspect_fn(image_tag) if callable(inspect_fn) else "")
+                or ""
             )
+            env_result["image_id"] = new_image_id
+            env_result["size_bytes"] = int(res.get("size_bytes") or info.get("size_bytes") or 0)
+            env_result["size_human"] = str(res.get("size_human") or info.get("size_human") or "")
+            if previous_image_id and new_image_id and previous_image_id != new_image_id:
+                remove_fn = getattr(docker, "remove_image", None)
+                if callable(remove_fn):
+                    rm_res = remove_fn(previous_image_id)
+                    if rm_res.get("ok"):
+                        env_result["superseded_images_removed"].append(previous_image_id)
         return res
 
     def run_in_container(command: str, timeout: int = 60) -> dict[str, Any]:
         if not env_result.get("last_build_ok"):
             return {"ok": False, "error": "build_docker_image must succeed before running container commands"}
-        res = docker.run_in_container(image_tag, command, timeout=timeout)
+        res = _call_run_in_container(docker, image_tag, command, timeout=timeout, run_id=run_id)
         receipt = workspace.record_execution(
             stage="validate.env",
             image_tag=image_tag,
@@ -400,7 +528,7 @@ async def _prepare_environment(
         ensure_ascii=False,
         separators=(",", ":"),
     )
-    await session.run_turn(
+    turn_result = await session.run_turn(
         prompt,
         task_id="validate-env",
         stage_label="validate.env",
@@ -409,6 +537,33 @@ async def _prepare_environment(
         max_model_calls=24,
         finalize_on_exhaustion=True,
     )
+    if (
+        not env_result.get("ready")
+        and not env_result.get("reason")
+        and env_result.get("last_build_ok")
+        and env_result.get("smoke_ok")
+        and env_result.get("image_id")
+    ):
+        env_result["ready"] = True
+        env_result["auto_finalized"] = True
+        summary = (turn_result.content or "").strip()
+        env_result["smoke_summary"] = (
+            summary[:1000]
+            if summary
+            else f"Auto-finalized after successful build and smoke execution {env_result.get('smoke_exec_id', '')}"
+        )
+        logger.info(
+            "validate.env auto_finalized image_tag=%s image_id=%s smoke_exec_id=%s stop_reason=%s",
+            image_tag,
+            str(env_result.get("image_id", ""))[:19],
+            env_result.get("smoke_exec_id", ""),
+            turn_result.stop_reason,
+        )
+    elif not env_result.get("ready") and not env_result.get("reason"):
+        env_result["reason"] = (
+            f"env_agent_stopped:{turn_result.stop_reason}"
+            f" (build_ok={bool(env_result.get('last_build_ok'))}, smoke_ok={bool(env_result.get('smoke_ok'))})"
+        )
     snap = session.snapshot()
     workspace.upsert_session(snap)
     workspace.set_kv("environment_state", env_result)
@@ -425,7 +580,7 @@ async def _run_validate_async(
     context: RunContext,
     workspace: WorkspaceStore,
     usage: UsageRecorder,
-) -> tuple[str, str, dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[str, str, dict[str, Any], list[dict[str, Any]], Any]:
     settings = context.settings
     model = build_chat_model(
         context,
@@ -472,6 +627,7 @@ async def _run_validate_async(
             f"validation blocked: environment unavailable ({env_state.get('reason', 'unknown')})",
             env_state,
             sessions_snap,
+            docker,
         )
 
     image_tag = str(env_state["image_tag"])
@@ -485,7 +641,7 @@ async def _run_validate_async(
         return workspace.get_finding(fid) or {"error": f"unknown finding_id: {fid}"}
 
     def run_in_container(command: str, timeout: int = 90) -> dict[str, Any]:
-        res = docker.run_in_container(image_tag, command, timeout=timeout)
+        res = _call_run_in_container(docker, image_tag, command, timeout=timeout, run_id=run_id)
         receipt = workspace.record_execution(
             stage="validate.poc",
             image_tag=image_tag,
@@ -678,7 +834,7 @@ async def _run_validate_async(
         if (workspace.get_finding(f["finding_id"]) or {}).get("validation_status") in {"confirmed", "rejected"}
     )
     status = "complete" if terminal == len(selected) else "partial"
-    return status, f"validate {status}: {terminal}/{len(selected)} terminal", env_state, sessions_snap
+    return status, f"validate {status}: {terminal}/{len(selected)} terminal", env_state, sessions_snap, docker
 
 
 def _overall_status(state: RunState) -> str:
@@ -726,6 +882,15 @@ def run_environment(run_file: Path, *, rebuild: bool = False) -> RunState:
                     semaphore=asyncio.Semaphore(settings.agent.max_concurrency),
                 )
             )
+            if env_state.get("image_tag") and env_state.get("image_id"):
+                logger.info(
+                    "validate.docker image retained tag=%s id=%s size=%s cleanup='docker rmi %s' or 'yasa-vulnagent cleanup --run-file %s'",
+                    env_state["image_tag"],
+                    str(env_state["image_id"])[:19],
+                    env_state.get("size_human") or "unknown",
+                    env_state["image_tag"],
+                    resolved,
+                )
             merged: RunState = {**state, "environment": env_state}
             save_state(merged)
             return merged
@@ -777,3 +942,105 @@ def run_validate(
         raise
     finally:
         session.close()
+
+
+def run_cleanup(
+    run_file: Path | None = None,
+    *,
+    all_managed: bool = False,
+    dry_run: bool = False,
+    docker_override: Any | None = None,
+) -> dict[str, Any]:
+    """Safely inspect or remove Docker validation images created by YASAVulAgent."""
+    if run_file is None and not all_managed:
+        raise ValueError("specify either --run-file <run.json> or --all")
+    settings = load_settings()
+    docker = docker_override or DockerRuntime(
+        docker_bin=settings.docker.docker_bin,
+        mirror=settings.docker.docker_mirror,
+        memory=settings.docker.docker_memory,
+        cpus=settings.docker.docker_cpus,
+        command_timeout=settings.infra.command_timeout,
+    )
+    preflight = docker.preflight()
+    if not preflight.get("available"):
+        return {
+            "status": "blocked",
+            "error": preflight.get("error") or "docker unavailable",
+            "candidates": [],
+            "removed": [],
+            "failed": [],
+        }
+
+    candidates: list[dict[str, Any]] = []
+    seen_refs: set[str] = set()
+    resolved_run: Path | None = None
+    state: RunState | None = None
+
+    if run_file is not None:
+        resolved_run = run_file.expanduser().resolve()
+        state = load_state(resolved_run)
+        run_id = str(state.get("run_id") or "")
+        for item in docker.list_managed_images(run_id=run_id):
+            ref = str(item.get("ref") or "")
+            if ref and ref not in seen_refs:
+                seen_refs.add(ref)
+                candidates.append(item)
+        env = state.get("environment") or {}
+        env_tag = str(env.get("image_tag") or "").strip()
+        if env_tag and env_tag not in seen_refs:
+            live_id = docker.inspect_image_id(env_tag)
+            if live_id:
+                info = docker.inspect_image_info(env_tag) if hasattr(docker, "inspect_image_info") else {}
+                seen_refs.add(env_tag)
+                candidates.append(
+                    {
+                        "tag": env_tag,
+                        "ref": env_tag,
+                        "image_id": live_id,
+                        "size": str(info.get("size_human") or env.get("size_human") or ""),
+                    }
+                )
+    else:
+        for item in docker.list_managed_images():
+            ref = str(item.get("ref") or "")
+            if ref and ref not in seen_refs:
+                seen_refs.add(ref)
+                candidates.append(item)
+
+    if dry_run:
+        return {
+            "status": "complete",
+            "dry_run": True,
+            "candidates": candidates,
+            "removed": [],
+            "failed": [],
+        }
+
+    removed: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
+    for item in candidates:
+        res = docker.remove_image(str(item["ref"]))
+        if res.get("ok"):
+            removed.append(item)
+        else:
+            failed.append({**item, "error": res.get("error") or res.get("text", "")[:300]})
+
+    if resolved_run is not None and state is not None and removed and not failed:
+        env_updated = {**(state.get("environment") or {}), "cleaned_up": True}
+        save_state({**state, "environment": env_updated})
+        ws_path = _workspace_path(state)
+        if ws_path.is_file():
+            with WorkspaceStore(ws_path) as ws:
+                existing_env = ws.get_kv("environment_state")
+                if isinstance(existing_env, dict):
+                    ws.set_kv("environment_state", {**existing_env, "cleaned_up": True})
+
+    status = "complete" if not failed else "partial"
+    return {
+        "status": status,
+        "dry_run": False,
+        "candidates": candidates,
+        "removed": removed,
+        "failed": failed,
+    }

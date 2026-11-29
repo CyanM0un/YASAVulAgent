@@ -1,9 +1,11 @@
-"""Clean Docker runtime helper with local image detection, mirror awareness, and identity checks."""
+"""Clean Docker runtime helper with local image detection, mirror awareness, identity checks, and cleanup."""
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,18 @@ from ...agent.toolboxes import redact_secrets
 
 
 logger = logging.getLogger(__name__)
+
+MANAGED_LABEL_KEY = "yasa.managed"
+MANAGED_LABEL = f"{MANAGED_LABEL_KEY}=true"
+
+
+def format_bytes(size: int) -> str:
+    value = float(max(0, int(size)))
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024.0 or unit == "TB":
+            return f"{value:.1f}{unit}" if unit != "B" else f"{int(value)}B"
+        value /= 1024.0
+    return f"{int(size)}B"
 
 
 def git_head(repository: Path) -> str:
@@ -43,7 +57,14 @@ class DockerRuntime:
         self.cpus = float(cpus)
         self.command_timeout = max(15, int(command_timeout))
 
-    def _exec(self, args: list[str], *, timeout: int | None = None, cwd: Path | None = None) -> dict[str, Any]:
+    def _exec(
+        self,
+        args: list[str],
+        *,
+        timeout: int | None = None,
+        cwd: Path | None = None,
+        on_timeout: Any | None = None,
+    ) -> dict[str, Any]:
         t = max(10, int(timeout or self.command_timeout))
         try:
             proc = subprocess.run(
@@ -63,6 +84,11 @@ class DockerRuntime:
                 "text": combined[:16_000],
             }
         except subprocess.TimeoutExpired:
+            if callable(on_timeout):
+                try:
+                    on_timeout()
+                except Exception:
+                    pass
             return {"ok": False, "returncode": -1, "error": f"docker command timed out after {t}s", "text": ""}
         except OSError as exc:
             return {"ok": False, "returncode": -1, "error": str(exc), "text": ""}
@@ -96,16 +122,91 @@ class DockerRuntime:
         image_id = res["text"].strip()
         return image_id or None
 
-    def build_image(self, dockerfile: Path, context_dir: Path, image_tag: str, *, timeout: int = 600) -> dict[str, Any]:
+    def inspect_image_info(self, image_tag: str) -> dict[str, Any]:
         res = self._exec(
-            ["build", "-f", str(dockerfile), "-t", image_tag, str(context_dir)],
-            timeout=timeout,
+            ["image", "inspect", "--format", "{{json .}}", image_tag],
+            timeout=15,
         )
-        if res["ok"]:
+        if not res["ok"]:
+            return {}
+        try:
+            data = json.loads(res["text"])
+        except json.JSONDecodeError:
             image_id = self.inspect_image_id(image_tag)
-            if image_id:
-                res["image_id"] = image_id
+            return {"image_id": image_id} if image_id else {}
+        if not isinstance(data, dict):
+            return {}
+        size_bytes = int(data.get("Size") or 0)
+        return {
+            "image_id": str(data.get("Id") or ""),
+            "size_bytes": size_bytes,
+            "size_human": format_bytes(size_bytes) if size_bytes else "",
+        }
+
+    def build_image(
+        self,
+        dockerfile: Path,
+        context_dir: Path,
+        image_tag: str,
+        *,
+        timeout: int = 600,
+        labels: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        cmd = ["build", "-f", str(dockerfile), "-t", image_tag, "--label", MANAGED_LABEL]
+        for key, value in sorted((labels or {}).items()):
+            clean_key = str(key).strip()
+            clean_val = str(value).strip()
+            if clean_key and clean_val:
+                cmd.extend(["--label", f"{clean_key}={clean_val}"])
+        cmd.append(str(context_dir))
+        res = self._exec(cmd, timeout=timeout)
+        if res["ok"]:
+            info = self.inspect_image_info(image_tag)
+            if info.get("image_id"):
+                res["image_id"] = info["image_id"]
+            if info.get("size_bytes"):
+                res["size_bytes"] = info["size_bytes"]
+                res["size_human"] = info["size_human"]
         return res
+
+    def remove_image(self, image_ref: str) -> dict[str, Any]:
+        ref = str(image_ref or "").strip()
+        if not ref:
+            return {"ok": False, "error": "empty image reference"}
+        return self._exec(["rmi", "-f", ref], timeout=30)
+
+    def list_managed_images(self, *, run_id: str | None = None) -> list[dict[str, Any]]:
+        cmd = ["images", "--filter", f"label={MANAGED_LABEL}"]
+        if run_id and run_id.strip():
+            cmd.extend(["--filter", f"label=yasa.run_id={run_id.strip()}"])
+        cmd.extend(["--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}\t{{.CreatedAt}}"])
+        res = self._exec(cmd, timeout=15)
+        if not res["ok"]:
+            return []
+        items: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for line in res["text"].splitlines():
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            tag = parts[0].strip()
+            image_id = parts[1].strip()
+            size = parts[2].strip() if len(parts) > 2 else ""
+            created = parts[3].strip() if len(parts) > 3 else ""
+            ref = image_id if "<none>" in tag else tag
+            if not ref or ref in seen:
+                continue
+            seen.add(ref)
+            items.append(
+                {
+                    "tag": tag,
+                    "ref": ref,
+                    "image_id": image_id,
+                    "size": size,
+                    "created_at": created,
+                }
+            )
+        return items
 
     def run_in_container(
         self,
@@ -114,11 +215,21 @@ class DockerRuntime:
         *,
         network: str = "none",
         timeout: int = 120,
+        run_id: str = "",
     ) -> dict[str, Any]:
-        return self._exec(
+        container_name = f"yasa-exec-{uuid.uuid4().hex[:10]}"
+        cmd = [
+            "run",
+            "--rm",
+            "--name",
+            container_name,
+            "--label",
+            MANAGED_LABEL,
+        ]
+        if run_id:
+            cmd.extend(["--label", f"yasa.run_id={run_id}"])
+        cmd.extend(
             [
-                "run",
-                "--rm",
                 "--network",
                 network,
                 "--memory",
@@ -131,6 +242,11 @@ class DockerRuntime:
                 "sh",
                 "-lc",
                 command,
-            ],
-            timeout=timeout,
+            ]
         )
+
+        def _force_remove() -> None:
+            logger.warning("docker run timed out; force-removing container %s", container_name)
+            self._exec(["rm", "-f", container_name], timeout=15)
+
+        return self._exec(cmd, timeout=timeout, on_timeout=_force_remove)

@@ -11,7 +11,7 @@ from ..observability import start_run_logging
 from ..stages.audit.node import run_stage as audit_stage
 from ..stages.discover.node import run_stage as discover_stage
 from ..stages.report.node import run_report
-from ..stages.validate.node import run_environment, run_validate
+from ..stages.validate.node import run_cleanup, run_environment, run_validate
 from ..storage import create_run, load_state, mark_failed, save_state, utc_now
 from .graph import build_graph
 from .state import RunContext, RunState, compute_overall_status
@@ -191,4 +191,4 @@ def run_audit(run_file: Path, mode: str | None = None) -> RunState:
         session.close()
 
 
-__all__ = ["run", "run_audit", "run_discover", "run_environment", "run_report", "run_validate"]
+__all__ = ["run", "run_audit", "run_cleanup", "run_discover", "run_environment", "run_report", "run_validate"]

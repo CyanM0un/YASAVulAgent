@@ -11,6 +11,7 @@ from .config import AUDIT_MODES
 from .workflow.runner import (
     run,
     run_audit,
+    run_cleanup,
     run_discover,
     run_environment,
     run_report,
@@ -98,6 +99,22 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Discard previous report findings and submissions before running.",
     )
+    cleanup_parser = commands.add_parser(
+        "cleanup", help="Inspect or remove Docker validation images managed by YASAVulAgent."
+    )
+    cleanup_target = cleanup_parser.add_mutually_exclusive_group(required=True)
+    cleanup_target.add_argument("--run-file", type=Path, help="Existing run.json whose validation image should be removed.")
+    cleanup_target.add_argument(
+        "--all",
+        action="store_true",
+        dest="all_managed",
+        help="Target all Docker images labeled with yasa.managed=true.",
+    )
+    cleanup_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="List matching Docker images without removing them.",
+    )
     return parser
 
 
@@ -138,6 +155,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 findings=args.findings,
                 rerun=args.rerun,
             )
+        elif args.command == "cleanup":
+            state = run_cleanup(
+                args.run_file,
+                all_managed=bool(args.all_managed),
+                dry_run=bool(args.dry_run),
+            )
         else:
             return 2
     except Exception as error:
@@ -145,6 +168,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     print(json.dumps(state, ensure_ascii=False, indent=2))
+    if args.command == "run" and state.get("status") not in {"complete", "partial"}:
+        return 1
+    if args.command == "discover" and state.get("discover", {}).get("status") not in {
+        "complete",
+        "partial",
+    }:
+        return 1
+    if args.command == "audit" and state.get("audit", {}).get("status") not in {
+        "complete",
+        "partial",
+    }:
+        return 1
     if args.command == "environment" and not state.get("environment", {}).get("ready"):
         return 1
     if args.command == "validate" and state.get("validation", {}).get("status") not in {
@@ -156,5 +191,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "complete",
         "partial",
     }:
+        return 1
+    if args.command == "cleanup" and state.get("status") not in {"complete", "partial"}:
         return 1
     return 0

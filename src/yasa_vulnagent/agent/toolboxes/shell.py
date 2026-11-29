@@ -25,6 +25,19 @@ def redact_secrets(text: str) -> str:
     return masked
 
 
+def redact_value(value: Any) -> Any:
+    """Recursively redact secrets inside structured objects BEFORE JSON serialization."""
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, dict):
+        return {k: redact_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [redact_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [redact_value(item) for item in value]
+    return value
+
+
 class ShellToolbox:
     """Run bounded subprocess commands with timeout and secret redaction."""
 

@@ -156,51 +156,44 @@ async def run_tool_loop_async(
     call_records: list[dict[str, Any]] = []
     last_text = ""
     last_tool_calls = 0
+    wind_down_sent = False
+    initial_remaining_s = budget.remaining_seconds() if hasattr(budget, "remaining_seconds") else None
+
+    async def _exhaust(reason: str) -> AgentResult:
+        return await _handle_exhaustion(
+            finalize=finalize_on_exhaustion,
+            reason=reason,
+            model=model,
+            tools=tool_list,
+            stop_tools=stop_tool_set,
+            messages=messages,
+            budget=budget,
+            usage=usage,
+            stage=stage,
+            task_id=task_id,
+            session_id=session_id,
+            counter=counter,
+            max_result_tokens=max_result_tokens,
+            store=store,
+            retry=retry,
+            request_timeout=request_timeout,
+            counters=counters,
+            receipts=receipts,
+            calls=call_records,
+            last_text=last_text,
+            semaphore=model_semaphore,
+            event_sink=event_sink,
+            started=started,
+        )
 
     for round_index in range(max(1, max_rounds) + 1):
         usage_reason = _usage_exceeded(usage)
         if usage_reason:
-            return await _handle_exhaustion(
-                finalize=finalize_on_exhaustion,
-                reason=usage_reason,
-                model=model,
-                messages=messages,
-                budget=budget,
-                usage=usage,
-                stage=stage,
-                task_id=task_id,
-                session_id=session_id,
-                counter=counter,
-                request_timeout=request_timeout,
-                counters=counters,
-                receipts=receipts,
-                calls=call_records,
-                last_text=last_text,
-                semaphore=model_semaphore,
-                started=started,
-            )
+            return await _exhaust(usage_reason)
         try:
             budget.check()
         except BudgetStop as exc:
-            return await _handle_exhaustion(
-                finalize=finalize_on_exhaustion,
-                reason=exc.reason,
-                model=model,
-                messages=messages,
-                budget=budget,
-                usage=usage,
-                stage=stage,
-                task_id=task_id,
-                session_id=session_id,
-                counter=counter,
-                request_timeout=request_timeout,
-                counters=counters,
-                receipts=receipts,
-                calls=call_records,
-                last_text=last_text,
-                semaphore=model_semaphore,
-                started=started,
-            )
+            return await _exhaust(exc.reason)
 
         compaction_delta = 0
         if context.should_compact(messages):
@@ -250,25 +243,7 @@ async def run_tool_loop_async(
                 deadline=getattr(budget, "deadline", None),
             )
         except BudgetStop as exc:
-            return await _handle_exhaustion(
-                finalize=finalize_on_exhaustion,
-                reason=exc.reason,
-                model=model,
-                messages=messages,
-                budget=budget,
-                usage=usage,
-                stage=stage,
-                task_id=task_id,
-                session_id=session_id,
-                counter=counter,
-                request_timeout=request_timeout,
-                counters=counters,
-                receipts=receipts,
-                calls=call_records,
-                last_text=last_text,
-                semaphore=model_semaphore,
-                started=started,
-            )
+            return await _exhaust(exc.reason)
         except Exception as exc:
             raise _translate_model_error(exc) from exc
 
@@ -354,7 +329,10 @@ async def run_tool_loop_async(
                 elapsed_seconds=round(time.monotonic() - started, 3),
             )
 
-        if round_index >= max_rounds:
+        only_stop_calls = bool(
+            stop_tool_set and calls and all(str(c.get("name") or "") in stop_tool_set for c in calls)
+        )
+        if round_index >= max_rounds and not only_stop_calls:
             _emit(
                 event_sink,
                 {
@@ -372,30 +350,25 @@ async def run_tool_loop_async(
                     "tool_results": [],
                 },
             )
-            return await _handle_exhaustion(
-                finalize=finalize_on_exhaustion,
-                reason="round_limit",
-                model=model,
-                messages=messages,
-                budget=budget,
-                usage=usage,
-                stage=stage,
-                task_id=task_id,
-                session_id=session_id,
-                counter=counter,
-                request_timeout=request_timeout,
-                counters=counters,
-                receipts=receipts,
-                calls=call_records,
-                last_text=last_text,
-                semaphore=model_semaphore,
-                started=started,
-            )
+            return await _exhaust("round_limit")
 
         try:
-            results = await _execute_tools_async(
-                calls, tool_list, budget=budget, retry=retry, parallel_tools=parallel_tools
-            )
+            if only_stop_calls and round_index >= max_rounds:
+                by_name = {getattr(t, "name", ""): t for t in tool_list}
+                results = [
+                    await _execute_tool_async(
+                        by_name.get(str(call.get("name") or "")),
+                        str(call.get("name") or ""),
+                        parse_arguments(call.get("args", {})),
+                        budget,
+                        retry,
+                    )
+                    for call in calls
+                ]
+            else:
+                results = await _execute_tools_async(
+                    calls, tool_list, budget=budget, retry=retry, parallel_tools=parallel_tools
+                )
         except BudgetStop as exc:
             _emit(
                 event_sink,
@@ -414,25 +387,7 @@ async def run_tool_loop_async(
                     "tool_results": [],
                 },
             )
-            return await _handle_exhaustion(
-                finalize=finalize_on_exhaustion,
-                reason=exc.reason,
-                model=model,
-                messages=messages,
-                budget=budget,
-                usage=usage,
-                stage=stage,
-                task_id=task_id,
-                session_id=session_id,
-                counter=counter,
-                request_timeout=request_timeout,
-                counters=counters,
-                receipts=receipts,
-                calls=call_records,
-                last_text=last_text,
-                semaphore=model_semaphore,
-                started=started,
-            )
+            return await _exhaust(exc.reason)
 
         stopped_tool = ""
         stop_payload: Any = None
@@ -500,25 +455,50 @@ async def run_tool_loop_async(
                 stop_tool_payload=stop_payload,
             )
 
-    return await _handle_exhaustion(
-        finalize=finalize_on_exhaustion,
-        reason="round_limit",
-        model=model,
-        messages=messages,
-        budget=budget,
-        usage=usage,
-        stage=stage,
-        task_id=task_id,
-        session_id=session_id,
-        counter=counter,
-        request_timeout=request_timeout,
-        counters=counters,
-        receipts=receipts,
-        calls=call_records,
-        last_text=last_text,
-        semaphore=model_semaphore,
-        started=started,
-    )
+        if not wind_down_sent:
+            completed_rounds = round_index + 1
+            remaining_rounds = max(0, max_rounds - completed_rounds)
+            max_calls_cap = (
+                min(int(budget.max_model_calls), int(getattr(budget, "hard_task_cap", budget.max_model_calls)))
+                if hasattr(budget, "max_model_calls")
+                else None
+            )
+            remaining_calls = (
+                max(0, max_calls_cap - int(getattr(budget, "model_calls", 0)))
+                if max_calls_cap is not None
+                else None
+            )
+            remaining_s = budget.remaining_seconds() if hasattr(budget, "remaining_seconds") else None
+            low_rounds = max_rounds >= 4 and 0 < remaining_rounds <= 2
+            low_calls = remaining_calls is not None and 0 < remaining_calls <= 2
+            low_time = (
+                remaining_s is not None
+                and initial_remaining_s is not None
+                and initial_remaining_s > 60.0
+                and 0 < remaining_s <= min(90.0, initial_remaining_s * 0.15)
+            )
+            if low_rounds or low_calls or low_time:
+                wind_down_sent = True
+                terminal_hint = (
+                    f"call your terminal tool ({', '.join(sorted(stop_tool_set))})"
+                    if stop_tool_set
+                    else "provide your final response"
+                )
+                details = [f"round {completed_rounds}/{max_rounds} ({remaining_rounds} tool rounds remaining)"]
+                if remaining_calls is not None:
+                    details.append(f"{remaining_calls} model calls remaining")
+                if low_time and remaining_s is not None:
+                    details.append(f"~{int(remaining_s)}s remaining")
+                messages.append(
+                    HumanMessage(
+                        content=(
+                            f"[Budget Notice] {', '.join(details)}. "
+                            f"Stop exploring new items, persist any pending results, and {terminal_hint} now."
+                        )
+                    )
+                )
+
+    return await _exhaust("round_limit")
 
 
 def repair_pending_tool_calls(messages: list[Any], *, reason: str = "interrupted") -> None:
@@ -543,6 +523,8 @@ async def _handle_exhaustion(
     finalize: bool,
     reason: str,
     model: Any,
+    tools: list[Any],
+    stop_tools: frozenset[str],
     messages: list[Any],
     budget: Any,
     usage: Any | None,
@@ -550,15 +532,19 @@ async def _handle_exhaustion(
     task_id: str,
     session_id: str,
     counter: TokenCounter,
+    max_result_tokens: int,
+    store: ToolResultStore | None,
+    retry: RetryPolicy,
     request_timeout: float | None,
     counters: dict[str, int],
     receipts: list[dict[str, Any]],
     calls: list[dict[str, Any]],
     last_text: str,
     semaphore: Any | None,
+    event_sink: Callable[[dict[str, Any]], None] | None,
     started: float,
 ) -> AgentResult:
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import HumanMessage, ToolMessage
 
     repair_pending_tool_calls(messages, reason=reason)
     if not finalize:
@@ -580,6 +566,153 @@ async def _handle_exhaustion(
             model_calls=int(getattr(budget, "model_calls", 0)),
             elapsed_seconds=round(time.monotonic() - started, 3),
         )
+
+    terminal_tools = [t for t in tools if getattr(t, "name", "") in stop_tools]
+    allow_terminal_grace = (
+        reason in {"round_limit", "model_call_limit", "tool_round_limit"}
+        and bool(terminal_tools)
+        and hasattr(model, "bind_tools")
+    )
+
+    if allow_terminal_grace:
+        stop_csv = ", ".join(sorted(stop_tools))
+        messages.append(
+            HumanMessage(
+                content=(
+                    f"Tool exploration budget exhausted ({reason}). "
+                    f"You may ONLY call a terminal tool ({stop_csv}) right now to finalize your work, "
+                    "or provide a concise final summary without calling tools."
+                )
+            )
+        )
+        try:
+            grace_model = model.bind_tools(terminal_tools)
+            call_started = time.monotonic()
+            response = await _model_call_async(
+                grace_model,
+                messages,
+                budget,
+                request_timeout,
+                charge_budget=False,
+                semaphore=semaphore,
+            )
+            call_elapsed = time.monotonic() - call_started
+            _record_usage(
+                usage=usage,
+                stage=stage,
+                task_id=task_id,
+                session_id=session_id,
+                model=model,
+                response=response,
+                estimated=counter.count_messages(messages),
+                attempts=1,
+                tool_calls=0,
+                compactions=0,
+            )
+            usage_details = extract_usage_details(
+                getattr(response, "usage_metadata", None),
+                getattr(response, "response_metadata", None),
+            )
+            calls.append(_call_record(response, counters["rounds"], call_elapsed))
+            messages.append(response)
+            counters["rounds"] += 1
+            text = response_text(response) or last_text
+            reasoning_text = extract_reasoning_text(response)
+            grace_calls = list(getattr(response, "tool_calls", []) or [])
+            if grace_calls:
+                by_name = {getattr(t, "name", ""): t for t in terminal_tools}
+                stopped_tool = ""
+                stop_payload: Any = None
+                round_tool_results: list[dict[str, Any]] = []
+                for call in grace_calls:
+                    name = str(call.get("name") or "")
+                    call_id = str(call.get("id") or name or "unknown")
+                    arguments = parse_arguments(call.get("args", {}))
+                    if name not in stop_tools:
+                        result: Any = {"error": f"only terminal tools ({stop_csv}) are allowed during finalization"}
+                    else:
+                        counters["tool_calls"] += 1
+                        result = await _execute_tool_async(by_name.get(name), name, arguments, budget, retry)
+                    content, receipt = render_result(
+                        tool=name,
+                        arguments=arguments,
+                        result=result,
+                        counter=counter,
+                        max_tokens=max(100, int(max_result_tokens)),
+                        store=store,
+                    )
+                    receipts.append({**receipt, "round": counters["rounds"] - 1})
+                    messages.append(ToolMessage(content=content, tool_call_id=call_id))
+                    round_tool_results.append(
+                        {"tool": name, "call_id": call_id, "receipt": receipt, "result_preview": content[:2000]}
+                    )
+                    if name in stop_tools and not (isinstance(result, dict) and result.get("error")):
+                        stopped_tool = name
+                        stop_payload = result
+                _emit(
+                    event_sink,
+                    {
+                        "event": "llm_round",
+                        "ts": time.time(),
+                        "session_id": session_id or task_id,
+                        "stage": stage,
+                        "task_id": task_id,
+                        "round": counters["rounds"] - 1,
+                        "duration_ms": round(call_elapsed * 1000, 1),
+                        "usage": usage_details,
+                        "assistant_content": text,
+                        "reasoning_content": reasoning_text,
+                        "tool_calls": _serialize_calls(grace_calls),
+                        "tool_results": round_tool_results,
+                    },
+                )
+                if stopped_tool:
+                    return AgentResult(
+                        content=text or json.dumps(stop_payload, ensure_ascii=False, default=str),
+                        stop_reason="finish_tool",
+                        tool_calls=counters["tool_calls"],
+                        retries=counters["retries"],
+                        compactions=counters["compactions"],
+                        receipts=receipts,
+                        calls=calls,
+                        messages=messages,
+                        last_text=text,
+                        rounds=counters["rounds"],
+                        model_calls=int(getattr(budget, "model_calls", 0)),
+                        elapsed_seconds=round(time.monotonic() - started, 3),
+                        stopped_by_tool=stopped_tool,
+                        stop_tool_payload=stop_payload,
+                    )
+            return AgentResult(
+                content=text,
+                stop_reason=reason,
+                tool_calls=counters["tool_calls"],
+                retries=counters["retries"],
+                compactions=counters["compactions"],
+                receipts=receipts,
+                calls=calls,
+                messages=messages,
+                last_text=text,
+                rounds=counters["rounds"],
+                model_calls=int(getattr(budget, "model_calls", 0)),
+                elapsed_seconds=round(time.monotonic() - started, 3),
+            )
+        except Exception:
+            text = last_text
+            return AgentResult(
+                content=text,
+                stop_reason=reason,
+                tool_calls=counters["tool_calls"],
+                retries=counters["retries"],
+                compactions=counters["compactions"],
+                receipts=receipts,
+                calls=calls,
+                messages=messages,
+                last_text=text,
+                rounds=counters["rounds"],
+                model_calls=int(getattr(budget, "model_calls", 0)),
+                elapsed_seconds=round(time.monotonic() - started, 3),
+            )
 
     messages.append(
         HumanMessage(

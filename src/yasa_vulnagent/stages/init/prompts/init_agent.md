@@ -17,4 +17,4 @@ Your job is to build a concise, evidence-backed architectural and security basel
 ## Rules
 - Keep tool calls focused and outputs concise.
 - Never fabricate file paths, line numbers, or commit SHAs.
-- Always conclude by calling `finish_init`.
+- Always conclude by calling `finish_init`. If you receive a `[Budget Notice]` warning, stop reading additional files/commits and call `finish_init` immediately with the evidence you have already gathered.

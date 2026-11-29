@@ -40,6 +40,8 @@ DEFAULT_DOCKER_BIN = "docker"
 DEFAULT_DOCKER_MIRROR = ""
 DEFAULT_DOCKER_MEMORY = "2g"
 DEFAULT_DOCKER_CPUS = 2.0
+DOCKER_CLEANUP_MODES = ("keep", "on_complete", "always")
+DEFAULT_DOCKER_CLEANUP = "keep"
 DEFAULT_REPORT_LANGUAGE = "en"
 
 AUDIT_MODES = ("combined", "discover", "history")
@@ -91,6 +93,7 @@ class DockerSettings:
     docker_mirror: str = DEFAULT_DOCKER_MIRROR
     docker_memory: str = DEFAULT_DOCKER_MEMORY
     docker_cpus: float = DEFAULT_DOCKER_CPUS
+    docker_cleanup: str = DEFAULT_DOCKER_CLEANUP
 
 
 @dataclass(frozen=True)
@@ -241,6 +244,15 @@ def _non_negative_float(env: Mapping[str, str], key: str, default: float) -> flo
     return value
 
 
+def _validated_choice(env: Mapping[str, str], key: str, choices: tuple[str, ...], default: str) -> str:
+    raw = str(env.get(key, "")).strip().lower()
+    if not raw:
+        return default
+    if raw not in choices:
+        raise ValueError(f"{key} must be one of {', '.join(choices)}")
+    return raw
+
+
 def load_settings(
     env_file: Path | None = None,
     environ: Mapping[str, str] | None = None,
@@ -326,6 +338,9 @@ def load_settings(
             docker_mirror=get("VALIDATE_DOCKER_MIRROR", DEFAULT_DOCKER_MIRROR),
             docker_memory=get("VALIDATE_DOCKER_MEMORY", DEFAULT_DOCKER_MEMORY),
             docker_cpus=_positive_float(merged, "VALIDATE_DOCKER_CPUS", DEFAULT_DOCKER_CPUS),
+            docker_cleanup=_validated_choice(
+                merged, "VALIDATE_DOCKER_CLEANUP", DOCKER_CLEANUP_MODES, DEFAULT_DOCKER_CLEANUP
+            ),
         ),
         report_language=get("REPORT_LANGUAGE", DEFAULT_REPORT_LANGUAGE),
         audit_mode=audit_mode,
