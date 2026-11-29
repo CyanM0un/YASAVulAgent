@@ -18,10 +18,10 @@
 ## 为什么是这三个
 
 - **覆盖 YASA 支持的后端语言**。`yasa_mcp` 的 `support_languages` 为 Java / Python / JavaScript / Go / PHP（见 `tools/yasa-mcp/src/yasa_mcp/config/global_config.py`），这三个目标正好覆盖 Python、Go、Java 三种独立栈。
-- **体量可被 YASA 预处理**。26 / 39 / 87MB，在 `YASA_INIT_TIMEOUT=3600` 秒内可完成 init。已排除 445MB（directus）、1.5GB（nocodb）、391MB（librenms）、24k 个 TS 文件的 n8n。
+- **体量可被 YASA 预处理**。26 / 39 / 87MB，在内置 YASA 索引超时（3600s）与 `INIT_TIMEOUT` 内可完成 init。已排除 445MB（directus）、1.5GB（nocodb）、391MB（librenms）、24k 个 TS 文件的 n8n。
 - **有安全治理痕迹**。三者都有 `SECURITY.md` 与已披露的 GitHub security advisory 历史，`report` 阶段默认的 GitHub-advisory 形状路由有落点。
 - **近期在维护**。三者最近推送都在 2026-10/11；已排除 2024-06 后停更的 `OWASP/NodeGoat`、0 条 advisory 的 `apache/shiro`、新 issue 维护者首评占比 0% 的 `strapi`。
-- **能构建运行环境**。`validate` 阶段依赖 Docker（本机 26.1.3）；`healthchecks` 与 `halo` 直接有可用 Dockerfile。
+- **能构建运行环境**。`validate` 阶段依赖可达的 Docker daemon；`healthchecks` 与 `halo` 直接有可用 Dockerfile。
 
 ## 目录与版本管理
 
@@ -34,7 +34,7 @@ targets/
 └── halo/
 ```
 
-- **全历史 clone**：init 阶段的 `security_history` 子图会审提交、构建补丁图，浅克隆会直接削弱该能力，所以不做 `--depth`。
+- **全历史 clone**：`init` 阶段的 `InitAgent`（以及 `audit` 的 `history` / `combined` 模式）需要检查 git 历史安全提交并写入 `workspace.sqlite`，浅克隆会直接削弱该能力，所以不做 `--depth`。
 - **固定版本**：每个目标 `git checkout --detach <pinned_sha>`；`fetch_targets.py` 会断言 `HEAD == pinned_sha`。上游漂移只能通过显式 `--refresh-pins` 更新。
 - **不入库**：`.gitignore` 里 `targets/*` 忽略全部 clone，仅放行两个清单文件。分析产物默认写到 `targets/<id>/.yasa-vulnagent/runs/<run-id>/`，同样被忽略。
 
@@ -79,7 +79,7 @@ tools/yasa/linux-x86-64/
 2. `yasa_mcp status --project <target>` —— 断言 `valid: true`
 3. MCP `get_function(name="main")` 探针 —— 只证明服务可达、返回合法 JSON，**空结果合法**
 
-它刻意不跑 `documents` / `cwe` / `security_history`，也不创建 run record，所以迭代成本低。退出码非 0 表示有目标没通过。
+它刻意只跑确定性 YASA 索引与 MCP 探针，不跑 CWE/文档与历史分析，也不调用 LLM 或创建 run record，所以迭代成本低。退出码非 0 表示有目标没通过。
 
 本机实测（2026-11-02）：
 
@@ -97,10 +97,12 @@ tools/yasa/linux-x86-64/
 
 ```bash
 scripts/run_analysis.sh healthchecks
+scripts/run_analysis.sh healthchecks --no-dashboard          # 关闭实时终端看板，输出纯日志
 scripts/run_analysis.sh miniflux-v2 --audit-mode combined
-scripts/run_analysis.sh halo --output-dir /data3/zhangyh/runs/halo
+scripts/run_analysis.sh halo --output-dir /path/to/runs/halo
 
-# 分阶段续跑
+# 分阶段独立运行（基于已有 run.json）
+.venv/bin/yasa-vulnagent discover    --run-file <run.json>
 .venv/bin/yasa-vulnagent audit       --run-file <run.json>
 .venv/bin/yasa-vulnagent environment --run-file <run.json>   # 构建 Docker 环境
 .venv/bin/yasa-vulnagent validate    --run-file <run.json> --finding <id>
@@ -126,7 +128,7 @@ python3 scripts/fetch_targets.py --refresh-pins          # 把 pin 跟到上游�
 ## 已知限制
 
 - YASA 只解析 `.java` `.py` `.js` `.ts` `.go` `.php`；`.tsx` `.jsx` `.vue` 不解析。`halo` 的前端是 Vue（392 个 `.vue`），因此它的分析实质集中在 Java 服务端。
-- `miniflux-v2` 没有生产用根 `Dockerfile`，`validate` 阶段可能要让 environment 子图自建镜像。
+- `miniflux-v2` 没有生产用根 `Dockerfile`，`validate` 阶段可能要由 `EnvironmentAgent` 自行编写 Dockerfile 并构建镜像。
 - `healthchecks` 只有 1 条 2023 年的 advisory，`report` 阶段可锚定的历史较少。
 - `miniflux-v2` 的维护者首评占比是三者中最低（15%），但仓库仍在每日推送；如更看重 issue 响应，可用 `--refresh-pins` 换目标前先评估。
 - 指标是快照，不随上游自动更新；判断「是否仍活跃」请重跑 `--refresh-pins`。

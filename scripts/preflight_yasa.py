@@ -6,8 +6,8 @@ src/yasa_vulnagent/stages/init/yasa/runner.py): `yasa_mcp init`, `yasa_mcp
 status`, and a `get_function(name="main")` MCP probe. An empty probe result is
 fine — the probe only proves the service answers, not that `main` exists.
 
-It deliberately does not create a run record or execute documents/cwe/
-security_history, so it is cheap enough to iterate on.
+It deliberately does not create a run record or execute CWE/document/history
+analysis or LLM calls, so it is cheap enough to iterate on.
 
 Run inside the project venv:
     .venv/bin/python scripts/preflight_yasa.py
@@ -26,7 +26,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from yasa_vulnagent.config import load_settings, resolve_project_path  # noqa: E402
+from yasa_vulnagent.config import (  # noqa: E402
+    DEFAULT_YASA_INIT_TIMEOUT,
+    DEFAULT_YASA_MCP_TIMEOUT,
+    DEFAULT_YASA_STATUS_TIMEOUT,
+    load_settings,
+    resolve_project_path,
+)
 from yasa_vulnagent.stages.init.yasa.runner import YasaError, YasaRunner  # noqa: E402
 
 REGISTRY_PATH = ROOT / "targets" / "registry.json"
@@ -118,9 +124,9 @@ def main() -> int:
     runner = YasaRunner(
         source_path=source_path,
         bin_path=bin_path,
-        init_timeout=settings.yasa_init_timeout,
-        status_timeout=settings.yasa_status_timeout,
-        mcp_timeout=settings.yasa_mcp_timeout,
+        init_timeout=DEFAULT_YASA_INIT_TIMEOUT,
+        status_timeout=DEFAULT_YASA_STATUS_TIMEOUT,
+        mcp_timeout=DEFAULT_YASA_MCP_TIMEOUT,
     )
 
     results = []

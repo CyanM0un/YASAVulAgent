@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
@@ -125,20 +126,71 @@ def usage_totals(run_dir: Path) -> list[dict]:
         data = load_json(path)
         if not data:
             continue
-        # schema: {"totals": {...}, "limits": {...}, "by_stage": {...}, "records": [...]}
         totals = data.get("totals") if isinstance(data.get("totals"), dict) else data
         rows.append(
             {
                 "stage": path.parent.name,
                 "calls": totals.get("calls", 0),
                 "prompt_tokens": totals.get("prompt_tokens", 0),
+                "cached_prompt_tokens": totals.get("cached_prompt_tokens", 0),
                 "completion_tokens": totals.get("completion_tokens", 0),
+                "reasoning_tokens": totals.get("reasoning_tokens", 0),
                 "total_tokens": totals.get("total_tokens", 0),
                 "retries": totals.get("retries", 0),
-                "cost": totals.get("cost", 0),
+                "cost": totals.get("cost", 0.0),
             }
         )
+    if not rows and (run_dir / "usage.json").is_file():
+        data = load_json(run_dir / "usage.json")
+        totals = data.get("totals") if isinstance(data.get("totals"), dict) else data
+        if totals:
+            rows.append(
+                {
+                    "stage": "total",
+                    "calls": totals.get("calls", 0),
+                    "prompt_tokens": totals.get("prompt_tokens", 0),
+                    "cached_prompt_tokens": totals.get("cached_prompt_tokens", 0),
+                    "completion_tokens": totals.get("completion_tokens", 0),
+                    "reasoning_tokens": totals.get("reasoning_tokens", 0),
+                    "total_tokens": totals.get("total_tokens", 0),
+                    "retries": totals.get("retries", 0),
+                    "cost": totals.get("cost", 0.0),
+                }
+            )
     return rows
+
+
+def workspace_facts(run_dir: Path) -> list[str]:
+    """Read live counts from workspace.sqlite without blocking writers."""
+    db_path = run_dir / "workspace.sqlite"
+    if not db_path.is_file():
+        return []
+    facts: list[str] = []
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)
+        try:
+            entries = conn.execute("SELECT COUNT(*) FROM entries WHERE status = 'confirmed'").fetchone()[0]
+            facts.append(f"entries={entries}")
+            rows = conn.execute("SELECT status, COUNT(*) FROM findings GROUP BY status").fetchall()
+            counts = {str(status): int(cnt) for status, cnt in rows}
+            total_f = sum(counts.values())
+            if total_f:
+                facts.append(f"findings={total_f}")
+                for key in ("confirmed", "needs_validation", "candidate", "rejected"):
+                    if counts.get(key):
+                        facts.append(f"{key}={counts[key]}")
+            val_ok = conn.execute("SELECT COUNT(*) FROM findings WHERE validation_status = 'confirmed'").fetchone()[0]
+            if val_ok:
+                facts.append(f"validated_confirmed={val_ok}")
+            sess = conn.execute("SELECT COUNT(*), SUM(compactions) FROM sessions").fetchone()
+            if sess and sess[0]:
+                facts.append(f"sessions={sess[0]}")
+                facts.append(f"compactions={sess[1] or 0}")
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+    return facts
 
 
 def log_health(run_dir: Path) -> dict:
@@ -236,26 +288,33 @@ def main() -> int:
     state_label = verdict(run_state, log_info)
 
     current = str(run_state.get("current_stage") or "")
-    live_facts: list[str] = []
-    for name in [current, *STAGE_NAMES]:
-        if not name:
-            continue
-        stage_dir = run_dir / "stages" / name
-        for candidate in ("state.json", "index.json"):
-            path = stage_dir / candidate
-            if path.is_file():
-                live_facts = pick_numbers(load_json(path))[:14]
-                if live_facts:
-                    break
-        if live_facts:
-            break
+    live_facts: list[str] = workspace_facts(run_dir)
+    if not live_facts:
+        for name in [current, *STAGE_NAMES]:
+            if not name:
+                continue
+            stage_dir = run_dir / "stages" / name
+            for candidate in ("entries.json", "audit.json", "validation.json", "report.json"):
+                path = stage_dir / candidate
+                if path.is_file():
+                    live_facts = pick_numbers(load_json(path))[:14]
+                    if live_facts:
+                        break
+            if live_facts:
+                break
 
+    prompt_total = sum(int(row["prompt_tokens"] or 0) for row in usage)
+    cached_total = sum(int(row.get("cached_prompt_tokens") or 0) for row in usage)
     totals = {
         "calls": sum(int(row["calls"] or 0) for row in usage),
-        "prompt_tokens": sum(int(row["prompt_tokens"] or 0) for row in usage),
+        "prompt_tokens": prompt_total,
+        "cached_prompt_tokens": cached_total,
+        "cache_hit_ratio": round(cached_total / prompt_total, 4) if prompt_total else 0.0,
         "completion_tokens": sum(int(row["completion_tokens"] or 0) for row in usage),
+        "reasoning_tokens": sum(int(row.get("reasoning_tokens") or 0) for row in usage),
         "total_tokens": sum(int(row["total_tokens"] or 0) for row in usage),
         "retries": sum(int(row["retries"] or 0) for row in usage),
+        "cost": round(sum(float(row.get("cost") or 0.0) for row in usage), 4),
     }
 
     payload = {
@@ -284,9 +343,11 @@ def main() -> int:
         log(f"  - {row['name']:9} {row['status']:9} {duration:>7}  {row['message'][:90]}")
     if live_facts:
         log("  实况: " + ", ".join(live_facts))
+    cache_pct = totals["cache_hit_ratio"] * 100.0
     log(
-        f"  tokens: total={totals['total_tokens']} (in {totals['prompt_tokens']} / out "
-        f"{totals['completion_tokens']}) calls={totals['calls']} retries={totals['retries']}"
+        f"  tokens: total={totals['total_tokens']} (in {totals['prompt_tokens']}, cache {cache_pct:.1f}% / "
+        f"out {totals['completion_tokens']}, reasoning {totals['reasoning_tokens']}) "
+        f"calls={totals['calls']} retries={totals['retries']} cost={totals['cost']:.4f}"
     )
     if log_info.get("exists"):
         log(
