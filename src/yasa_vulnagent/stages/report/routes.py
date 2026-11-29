@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from .schema import ROUTE_KINDS
+ROUTE_KINDS = ("github_advisory", "github_form", "email", "web_form", "security_policy", "unknown")
 
 POLICY_PATHS = (
     "SECURITY.md",

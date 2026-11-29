@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yasa-vulnagent"
-version = "0.1.0"
+version = "0.2.0"
 description = "Evidence-backed vulnerability analysis, validation, and local report generation for repository code"
 requires-python = ">=3.10"
 dependencies = [
@@ -22,6 +22,7 @@ dependencies = [
   "python-docx>=1.2,<2",
   "tiktoken>=0.7",
   "cvss>=3.6,<4",
+  "rich>=13.0",
 ]
 
 [project.scripts]
@@ -31,16 +32,8 @@ yasa-vulnagent = "yasa_vulnagent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"yasa_vulnagent.stages.init.documents" = ["SKILL.md", "prompts/*.md"]
-"yasa_vulnagent.stages.init.security_history" = ["SKILL.md", "prompts/*.md"]
-"yasa_vulnagent.stages.discover.screen" = ["SKILL.md", "prompts/*.md"]
-"yasa_vulnagent.stages.discover.review" = ["prompts/*.md"]
-"yasa_vulnagent.stages.discover.confirm" = ["prompt.md"]
-"yasa_vulnagent.stages.audit" = ["categories.json", "category_details.json"]
-"yasa_vulnagent.stages.audit.plan" = ["prompt.md"]
-"yasa_vulnagent.stages.audit.trace" = ["*.md", "specialists/*.json", "specialists/*.md"]
-"yasa_vulnagent.stages.audit.recon" = ["prompt.md"]
-"yasa_vulnagent.stages.audit.verify" = ["*.md"]
-"yasa_vulnagent.stages.validate" = ["README.md", "prompts/*.md"]
-"yasa_vulnagent.stages.validate.environment" = ["README.md", "prompts/*.md"]
-"yasa_vulnagent.stages.report" = ["README.md", "prompts/*.md"]
+"yasa_vulnagent.stages.init" = ["prompts/*.md"]
+"yasa_vulnagent.stages.discover" = ["prompts/*.md"]
+"yasa_vulnagent.stages.audit" = ["categories.json", "category_details.json", "prompts/*.md"]
+"yasa_vulnagent.stages.validate" = ["prompts/*.md"]
+"yasa_vulnagent.stages.report" = ["prompts/*.md"]

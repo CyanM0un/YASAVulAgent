@@ -1,62 +1,50 @@
-"""Run the report stage and persist local submission materials."""
+"""Stage 5 (report): long-lived ReportAgent + context-isolated ReportReviewer."""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
-import shutil
 import time
-from dataclasses import replace
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from langchain_core.tools import StructuredTool
 from langgraph.runtime import Runtime
 
+from ...agent.artifacts import ToolResultStore, atomic_write_json
+from ...agent.model import build_chat_model
+from ...agent.runtime import run_coroutine
+from ...agent.session import AgentSession
+from ...agent.toolboxes import redact_secrets
 from ...agent.usage import UsageRecorder
+from ...agent.workspace import WorkspaceStore
 from ...config import load_settings
 from ...observability import start_run_logging, trace_node
-from ...storage import load_state, mark_failed, save_state, utc_now
+from ...storage import load_state, mark_failed, utc_now
 from ...workflow.state import RunContext, RunState
 from ..common import record_stage
-from ..validate.environment.storage import git_revision
-from .agent import draft_advisory, investigate_route, review_advisory
-from .contract import (
-    body_errors,
-    body_sha256,
-    body_score_errors,
-    cwe_errors,
-    cvss_value,
-    derive_fields,
-    redact,
-    review_errors,
-    section,
-)
-from .intake import (
-    ReportInputError,
-    load_audit,
-    load_validation,
-    material,
-    select_findings,
-)
-from .model import (
-    ReportConfigurationError,
-    ReportModelError,
-    ReportPhaseError,
-    build_model,
-)
-from .routes import scan, selection
-from .schema import empty_item, empty_state, finding_key
-from .storage import (
-    ReportPaths,
-    ensure_dirs,
-    finding_dir,
-    read_json,
-    report_paths,
-    write_json,
-    write_text,
-)
+from . import cvss as cvss_calc
+from . import routes as route_scanner
 
 
 logger = logging.getLogger(__name__)
+
+
+def _load_prompt(name: str) -> str:
+    return files("yasa_vulnagent.stages.report.prompts").joinpath(name).read_text(encoding="utf-8")
+
+
+def _workspace_path(state: RunState) -> Path:
+    return Path(state["stages_dir"]).parent / "workspace.sqlite"
+
+
+def _select_confirmed(workspace: WorkspaceStore, explicit_ids: list[str] | None = None) -> list[dict[str, Any]]:
+    if explicit_ids:
+        items = [workspace.get_finding(fid) for fid in explicit_ids]
+        return [f for f in items if f is not None and f["validation_status"] == "confirmed"]
+    return workspace.list_findings(validation_status="confirmed")
 
 
 @trace_node("workflow.report")
@@ -66,729 +54,365 @@ def run_stage(
 ) -> dict[str, object]:
     context = runtime.context if runtime is not None else RunContext(settings=load_settings())
     settings = context.settings
-    usage = context.usage or UsageRecorder(settings.usage_price_table)
-    if settings.report_max_total_tokens > 0 or settings.report_max_total_cost > 0:
-        usage.configure_limits(
-            max_tokens=settings.report_max_total_tokens or None,
-            max_cost=settings.report_max_total_cost or None,
-        )
-    context = replace(context, usage=usage)
     started_at = utc_now()
-    paths = report_paths(state["stages_dir"])
-    ensure_dirs(paths)
-    start_update = record_stage(
+    artifact_dir = Path(state["stages_dir"]) / "report"
+    submissions_dir = artifact_dir / "submissions"
+    submissions_dir.mkdir(parents=True, exist_ok=True)
+    repository = Path(state["repository"]).expanduser().resolve()
+
+    running = record_stage(
         "report",
         state,
         status="running",
-        message="report generation is running.",
+        message="report stage is running.",
         started_at=started_at,
-        details={"state_file": str(paths.state_file)},
     )
-    running_state: RunState = {**state, **start_update}
-    report = empty_state(running_state, paths)
-    report["language"] = settings.report_language
-    write_json(paths.state_file, report)
-    explicit = [
-        str(item) for item in (running_state.get("report_finding_ids") or [])
-    ]
-    rerun = bool(running_state.get("report_rerun"))
+    working_state: RunState = {**state, **running}
 
+    usage = context.usage or UsageRecorder(
+        settings.usage_price_table,
+        max_tokens=settings.budget.max_total_tokens,
+        max_cost=settings.budget.max_total_cost,
+    )
+
+    workspace = WorkspaceStore(_workspace_path(working_state))
     try:
-        report = _run_report(
-            context,
-            running_state,
-            paths,
-            explicit=explicit,
-            rerun=rerun,
+        explicit_ids = list(working_state.get("report_finding_ids") or [])
+        if working_state.get("report_rerun"):
+            for item in workspace.list_findings():
+                workspace.update_advisory(finding_id=item["finding_id"], advisory={})
+
+        confirmed = _select_confirmed(workspace, explicit_ids or None)
+        if not confirmed:
+            status = "blocked"
+            message = "no confirmed validation results available for reporting"
+            report_file = artifact_dir / "report.json"
+            atomic_write_json(report_file, {"status": status, "stop_reason": "report_input", "items": []})
+            usage.write(artifact_dir / "usage.json", stage_prefix="report")
+            upd = record_stage(
+                "report",
+                working_state,
+                status=status,
+                message=message,
+                started_at=started_at,
+                details={"report_file": str(report_file), "stop_reason": "report_input"},
+            )
+            return {**upd, "report": {"status": status, "report_file": str(report_file)}}
+
+        route_scan = route_scanner.scan(repository)
+        selected_route = dict(route_scan.get("default_route") or {})
+        candidates = route_scan.get("candidates") or []
+        if candidates:
+            selected_route = {**selected_route, **candidates[0]}
+        workspace.set_kv("disclosure_route", selected_route)
+
+        status, sessions_snap = run_coroutine(
+            _run_report_async(
+                artifact_dir=artifact_dir,
+                confirmed=confirmed,
+                route_scan=route_scan,
+                selected_route=selected_route,
+                context=context,
+                workspace=workspace,
+                usage=usage,
+            )
         )
-    except ReportInputError as exc:
-        report = _blocked_report(running_state, paths, str(exc), "report_input")
-    except ReportConfigurationError as exc:
-        report = _blocked_report(running_state, paths, str(exc), "model_configuration")
-    except ReportModelError as exc:
-        report = _blocked_report(running_state, paths, str(exc), exc.stop_reason)
-    except ReportPhaseError as exc:
-        report = _blocked_report(
-            running_state, paths, str(exc), exc.stop_reason or "model_response"
+
+        exported_items: list[dict[str, Any]] = []
+        summary_lines = [
+            f"# Vulnerability Report Summary ({repository.name})",
+            "",
+            f"- **Disclosure Route**: `{selected_route.get('kind', 'unknown')}` ({selected_route.get('submission_url') or selected_route.get('recipient') or 'local'})",
+            f"- **Total Confirmed Findings**: {len(confirmed)}",
+            "",
+        ]
+        for item in confirmed:
+            fresh = workspace.get_finding(item["finding_id"]) or item
+            adv = fresh.get("advisory") or {}
+            body = redact_secrets(str(adv.get("body_markdown") or ""))
+            sub_path = submissions_dir / f"{fresh['finding_id']}.md"
+            if body:
+                sub_path.write_text(body + "\n", encoding="utf-8")
+            exported_items.append(
+                {
+                    "finding_id": fresh["finding_id"],
+                    "title": adv.get("title") or fresh["title"],
+                    "cwe_id": fresh["cwe_id"],
+                    "cvss_vector": adv.get("cvss_vector", ""),
+                    "cvss_score": adv.get("cvss_score"),
+                    "severity": adv.get("severity") or fresh["severity"],
+                    "approved": bool(adv.get("review_approved")),
+                    "review_notes": adv.get("review_notes", ""),
+                    "submission_file": str(sub_path) if body else "",
+                }
+            )
+            summary_lines.append(
+                f"- **{fresh['finding_id']}** [{adv.get('severity') or fresh['severity']}] "
+                f"{adv.get('title') or fresh['title']} (CVSS: {adv.get('cvss_score', 'n/a')}, approved={bool(adv.get('review_approved'))})"
+            )
+
+        summary_file = artifact_dir / "summary.md"
+        summary_file.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+        report_file = artifact_dir / "report.json"
+        atomic_write_json(
+            report_file,
+            {
+                "status": status,
+                "route": selected_route,
+                "items": exported_items,
+                "sessions": sessions_snap,
+                "usage": usage.snapshot("report")["totals"],
+            },
         )
-    except Exception as exc:  # pragma: no cover - defensive stage boundary
-        logger.exception("report stage failed")
-        report = _failed_report(running_state, paths, str(exc))
+        usage.write(artifact_dir / "usage.json", stage_prefix="report")
+
+        approved_cnt = sum(1 for i in exported_items if i["approved"])
+        message = f"report {status}: {approved_cnt}/{len(exported_items)} advisories approved"
+        stage_update = record_stage(
+            "report",
+            working_state,
+            status=status,
+            message=message,
+            started_at=started_at,
+            details={
+                "report_file": str(report_file),
+                "summary_file": str(summary_file),
+                "approved": approved_cnt,
+                "total": len(exported_items),
+                "sessions": sessions_snap,
+                "usage": usage.snapshot("report")["totals"],
+            },
+        )
+        return {
+            **stage_update,
+            "report": {
+                "status": status,
+                "report_file": str(report_file),
+                "summary_file": str(summary_file),
+                "approved": approved_cnt,
+            },
+        }
     finally:
-        usage.write(paths.usage_file, stage_prefix="report")
+        workspace.close()
 
-    report["report_file"] = str(paths.report_file)
-    report["routes_file"] = str(paths.routes_file)
-    report["index_file"] = str(paths.index_file)
-    report["usage_file"] = str(paths.usage_file)
-    report["summary_file"] = str(paths.summary_file)
-    write_json(paths.report_file, report)
-    write_text(paths.summary_file, _summary_text(report))
-    write_json(paths.index_file, _index(report, paths))
-    write_json(paths.state_file, report)
 
-    status = str(report.get("status", "failed"))
-    summary = _stage_summary(report, paths)
-    update = record_stage(
-        "report",
-        running_state,
-        status=status,
-        message=_status_message(report),
-        started_at=started_at,
-        details=summary,
+async def _run_report_async(
+    *,
+    artifact_dir: Path,
+    confirmed: list[dict[str, Any]],
+    route_scan: dict[str, Any],
+    selected_route: dict[str, Any],
+    context: RunContext,
+    workspace: WorkspaceStore,
+    usage: UsageRecorder,
+) -> tuple[str, list[dict[str, Any]]]:
+    settings = context.settings
+    model = build_chat_model(
+        context,
+        stage_label="report",
+        timeout=settings.llm.request_timeout,
+        error_cls=RuntimeError,
     )
-    update["status"] = status
-    update["finished_at"] = utc_now()
-    update["report"] = summary
-    save_state({**running_state, **update})
-    return update
+    tool_store = ToolResultStore(artifact_dir / "tool-results")
+    semaphore = asyncio.Semaphore(settings.agent.max_concurrency)
+    deadline = time.monotonic() + settings.stage_timeout_for("report")
+
+    def get_finding_detail(finding_id: str) -> dict[str, Any]:
+        return workspace.get_finding(finding_id.strip()) or {"error": f"unknown finding_id: {finding_id}"}
+
+    def calculate_cvss(vector: str, version: str = "3.1") -> dict[str, Any]:
+        score = cvss_calc.base_score(version.strip(), vector.strip())
+        if score is None:
+            return {"error": f"invalid CVSS {version} vector: {vector}"}
+        return {"version": version, "vector": vector.strip(), "score": score, "severity": cvss_calc.severity(score)}
+
+    def save_advisory_draft(
+        finding_id: str,
+        title: str,
+        cvss_vector: str,
+        body_markdown: str,
+        cvss_version: str = "3.1",
+    ) -> dict[str, Any]:
+        score = cvss_calc.base_score(cvss_version.strip(), cvss_vector.strip())
+        sev = cvss_calc.severity(score) if score is not None else "medium"
+        advisory = {
+            "title": title.strip()[:200],
+            "cvss_version": cvss_version.strip(),
+            "cvss_vector": cvss_vector.strip(),
+            "cvss_score": score,
+            "severity": sev,
+            "body_markdown": redact_secrets(body_markdown.strip()),
+            "review_approved": False,
+            "review_notes": "",
+        }
+        return workspace.update_advisory(finding_id=finding_id.strip(), advisory=advisory)
+
+    def agent_finish(summary: str) -> dict[str, Any]:
+        return {"status": "finished", "summary": summary.strip()}
+
+    # 1. Long-lived ReportAgent
+    reporter_tools = [
+        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect full evidence for a confirmed finding."),
+        StructuredTool.from_function(func=calculate_cvss, name="calculate_cvss", description="Validate a CVSS 3.1 or 4.0 vector and compute base score + severity."),
+        StructuredTool.from_function(func=save_advisory_draft, name="save_advisory_draft", description="Save a five-section local advisory draft for a finding."),
+        StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish drafting advisories."),
+    ]
+    reporter = AgentSession(
+        session_id="report-author",
+        name="Report Agent",
+        role="report_author",
+        stage="report.draft",
+        model=model,
+        system_prompt=_load_prompt("reporter.md"),
+        tools=reporter_tools,
+        context_tokens=settings.agent.context_tokens,
+        compaction_trigger=settings.agent.compaction_trigger,
+        compaction_target=settings.agent.compaction_target,
+        tool_result_tokens=settings.agent.tool_result_tokens,
+        max_retries=settings.agent.max_retries,
+        request_timeout=settings.llm.request_timeout,
+        usage=usage,
+        tool_store=tool_store,
+        model_semaphore=semaphore,
+        transcript_dir=artifact_dir / "sessions",
+        stop_tools=("agent_finish",),
+    )
+    author_prompt = json.dumps(
+        {
+            "language": settings.report_language,
+            "route": selected_route,
+            "route_candidates": route_scan.get("candidates", [])[:5],
+            "finding_ids": [f["finding_id"] for f in confirmed],
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    await reporter.run_turn(
+        author_prompt,
+        task_id="report-author",
+        stage_label="report.draft",
+        deadline=deadline,
+        max_rounds=max(12, len(confirmed) * 4),
+        max_model_calls=max(16, len(confirmed) * 6),
+        finalize_on_exhaustion=True,
+    )
+
+    # 2. Fresh, context-isolated ReportReviewer
+    revisions_needed: list[dict[str, str]] = []
+
+    def submit_advisory_review(finding_id: str, approved: bool, notes: str = "") -> dict[str, Any]:
+        current = workspace.get_finding(finding_id.strip())
+        if current is None:
+            return {"error": f"unknown finding_id: {finding_id}"}
+        adv = dict(current.get("advisory") or {})
+        adv["review_approved"] = bool(approved)
+        adv["review_notes"] = notes.strip()[:2000]
+        if not approved:
+            revisions_needed.append({"finding_id": finding_id.strip(), "notes": adv["review_notes"]})
+        return workspace.update_advisory(finding_id=finding_id.strip(), advisory=adv)
+
+    reviewer_tools = [
+        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect a finding's evidence and drafted advisory."),
+        StructuredTool.from_function(func=calculate_cvss, name="calculate_cvss", description="Independently recalculate CVSS score from vector."),
+        StructuredTool.from_function(func=submit_advisory_review, name="submit_advisory_review", description="Approve or request revision for a drafted advisory."),
+        StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish reviewing all drafted advisories."),
+    ]
+    reviewer = AgentSession(
+        session_id="report-reviewer",
+        name="Report Reviewer",
+        role="report_reviewer",
+        stage="report.review",
+        model=model,
+        system_prompt=_load_prompt("reviewer.md"),
+        tools=reviewer_tools,
+        context_tokens=settings.agent.context_tokens,
+        compaction_trigger=settings.agent.compaction_trigger,
+        compaction_target=settings.agent.compaction_target,
+        tool_result_tokens=settings.agent.tool_result_tokens,
+        max_retries=settings.agent.max_retries,
+        request_timeout=settings.llm.request_timeout,
+        usage=usage,
+        tool_store=tool_store,
+        model_semaphore=semaphore,
+        transcript_dir=artifact_dir / "sessions",
+        stop_tools=("agent_finish",),
+    )
+    review_prompt = json.dumps({"finding_ids": [f["finding_id"] for f in confirmed]}, separators=(",", ":"))
+    await reviewer.run_turn(
+        review_prompt,
+        task_id="report-reviewer",
+        stage_label="report.review",
+        deadline=deadline,
+        max_rounds=max(10, len(confirmed) * 3),
+        max_model_calls=max(14, len(confirmed) * 5),
+        finalize_on_exhaustion=True,
+    )
+
+    # Optional warm-session revision round (reusing reporter & reviewer cache!) if any draft was rejected
+    if revisions_needed and time.monotonic() < deadline and not usage.exceeded():
+        await reporter.run_turn(
+            json.dumps(
+                {
+                    "instruction": "Revise the following rejected drafts to address all review notes, then call agent_finish.",
+                    "revisions": revisions_needed,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
+            task_id="report-author-revise",
+            stage_label="report.draft",
+            deadline=deadline,
+            max_rounds=max(8, len(revisions_needed) * 3),
+            max_model_calls=max(10, len(revisions_needed) * 4),
+            finalize_on_exhaustion=True,
+        )
+        recheck_ids = [r["finding_id"] for r in revisions_needed]
+        revisions_needed.clear()
+        await reviewer.run_turn(
+            json.dumps({"instruction": "Re-verify revised advisories and submit_advisory_review.", "finding_ids": recheck_ids}),
+            task_id="report-reviewer-recheck",
+            stage_label="report.review",
+            deadline=deadline,
+            max_rounds=max(6, len(recheck_ids) * 2),
+            max_model_calls=max(8, len(recheck_ids) * 3),
+            finalize_on_exhaustion=True,
+        )
+
+    snaps = [reporter.snapshot(), reviewer.snapshot()]
+    for s in snaps:
+        workspace.upsert_session(s)
+    approved = sum(
+        1
+        for f in confirmed
+        if bool(((workspace.get_finding(f["finding_id"]) or {}).get("advisory") or {}).get("review_approved"))
+    )
+    status = "complete" if approved == len(confirmed) else "partial"
+    return status, snaps
 
 
 def run_report(
     run_file: Path,
     *,
-    finding_ids: list[str] | None = None,
+    findings: list[str] | None = None,
     rerun: bool = False,
 ) -> RunState:
-    """Run report generation from an existing run whose validate stage is usable."""
-    run_file = Path(run_file).expanduser().resolve()
-    state = load_state(run_file)
-    records = [item for item in state.get("stages", []) if item.get("name") == "validate"]
-    if not records or records[-1].get("status") not in {"complete", "partial"}:
-        raise ValueError(
-            "report requires an existing run with a complete or partial validate stage"
-        )
+    """Standalone CLI helper for `yasa-vulnagent report`."""
+    resolved = run_file.expanduser().resolve()
+    state = load_state(resolved)
     state = {
         **state,
-        "report_finding_ids": list(finding_ids or []),
+        "report_finding_ids": list(findings or []),
         "report_rerun": bool(rerun),
     }
-    save_state(state)
-    session = start_run_logging(run_file)
-    session.progress.start("workflow.report_resume", run_file=str(run_file))
+    session = start_run_logging(resolved)
     try:
         update = run_stage(
             state,
-            runtime=Runtime(
-                context=RunContext(settings=load_settings(), progress=session.progress)
-            ),
-        )
-        session.progress.finish(
-            "workflow.report_resume",
-            status=str(update.get("report", {}).get("status", "failed")),
+            runtime=Runtime(context=RunContext(settings=load_settings(), progress=session.progress)),
         )
         return {**state, **update}
-    except Exception as exc:
-        session.progress.finish(
-            "workflow.report_resume",
-            status="failed",
-            error_type=type(exc).__name__,
-        )
-        try:
-            persisted = load_state(run_file)
-            mark_failed(persisted, exc)
-        except (OSError, TypeError, ValueError):
-            pass
+    except Exception as error:
+        mark_failed(state, error)
         raise
     finally:
         session.close()
-
-
-def _run_report(
-    context: RunContext,
-    state: RunState,
-    paths: ReportPaths,
-    *,
-    explicit: list[str],
-    rerun: bool,
-) -> dict[str, Any]:
-    settings = context.settings
-    if rerun:
-        _reset(paths)
-    deadline = time.monotonic() + max(1, settings.report_total_timeout)
-    validation, validation_path = load_validation(state)
-    audit = load_audit(validation, validation_path.parents[2])
-    selected, omitted = select_findings(
-        validation, explicit, limit=settings.report_max_findings
-    )
-
-    repository = Path(str(state["repository"]))
-    validation_commit = str(validation.get("repo_commit") or "")
-    current_commit = git_revision(repository) if repository.is_dir() else "working-tree"
-    language = settings.report_language
-    report = empty_state(state, paths)
-    report.update(
-        {
-            "repo": str(repository),
-            "repo_commit": validation_commit,
-            "current_commit": current_commit,
-            "source_validation": str(validation_path),
-            "source_audit": str(validation.get("source_audit") or ""),
-            "validation_status": str(validation.get("status") or ""),
-            "language": language,
-            "selected_finding_ids": [
-                str(item.get("finding_id") or item.get("id") or "") for item in selected
-            ],
-        }
-    )
-    gaps: list[dict[str, Any]] = []
-    if omitted:
-        gaps.append(
-            {
-                "id": "report-cap",
-                "reason": f"{omitted} confirmed findings were omitted by REPORT_MAX_FINDINGS",
-                "finding_ids": [],
-            }
-        )
-    if current_commit != validation_commit:
-        gaps.append(
-            {
-                "id": "source-drift",
-                "reason": (
-                    f"current checkout is {current_commit}, validation ran on "
-                    f"{validation_commit}; the advisory must state the tested revision"
-                ),
-                "finding_ids": [],
-            }
-        )
-    report["gaps"] = gaps
-
-    if not selected:
-        report["status"] = "complete"
-        report["execution_status"] = "completed"
-        report["direct_submit_ready"] = False
-        return report
-
-    model = build_model(context)
-    route, route_gaps, scan_result = _route(
-        context,
-        model,
-        state,
-        paths,
-        validation_commit,
-        language,
-        rerun,
-        deadline,
-    )
-    report["routes"] = scan_result.get("candidates", []) + [route]
-    report["language"] = str(route.get("language") or language)
-    for gap in route_gaps:
-        gaps.append({"id": "route", "reason": gap, "finding_ids": []})
-
-    for finding in selected:
-        item = _generate_item(
-            context,
-            model,
-            state,
-            paths,
-            finding,
-            audit,
-            route,
-            language,
-            validation_commit,
-            current_commit,
-            deadline,
-        )
-        report["findings"].append(item)
-
-    ready = sum(item["status"] == "ready" for item in report["findings"])
-    body_ready = sum(item.get("body_status") == "ready" for item in report["findings"])
-    if ready == len(report["findings"]):
-        report["status"] = "complete"
-    elif ready or body_ready:
-        report["status"] = "partial"
-    else:
-        report["status"] = "blocked"
-    report["execution_status"] = "completed"
-    report["direct_submit_ready"] = bool(report["findings"]) and all(
-        item["status"] == "ready" and item.get("route", {}).get("status") == "confirmed"
-        for item in report["findings"]
-    )
-    report["gaps"] = gaps
-    return report
-
-
-def _route(
-    context: RunContext,
-    model: Any,
-    state: RunState,
-    paths: ReportPaths,
-    repo_commit: str,
-    language: str,
-    rerun: bool,
-    deadline: float,
-) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
-    scan_result = scan(Path(str(state["repository"])))
-    if not rerun:
-        cached = read_json(paths.routes_file)
-        if (
-            isinstance(cached, dict)
-            and cached.get("repo_commit") == repo_commit
-            and cached.get("language") == language
-            and isinstance(cached.get("selected"), dict)
-        ):
-            return cached["selected"], list(cached.get("gaps", [])), scan_result
-    try:
-        route, gaps, decision = investigate_route(
-            context,
-            model,
-            scan_result,
-            language=language,
-            deadline=deadline,
-            receipt_file=paths.root / "routes.agent.json",
-        )
-    except (ReportModelError, ReportPhaseError) as exc:
-        if getattr(exc, "stop_reason", "") == "model_configuration":
-            raise
-        gaps = [f"route investigation failed: {exc}"]
-        route = selection(scan_result["default_route"], scan_result, language=language)
-        decision = {}
-    write_json(
-        paths.routes_file,
-        {
-            "repo_commit": repo_commit,
-            "language": language,
-            "scan": {
-                "sources": [item["path"] for item in scan_result.get("sources", [])],
-                "emails": scan_result.get("emails", []),
-                "urls": scan_result.get("urls", []),
-                "github": scan_result.get("github", {}),
-            },
-            "candidates": scan_result.get("candidates", []),
-            "decision": decision,
-            "selected": route,
-            "gaps": gaps,
-        },
-    )
-    return route, gaps, scan_result
-
-
-def _generate_item(
-    context: RunContext,
-    model: Any,
-    state: RunState,
-    paths: ReportPaths,
-    finding: dict[str, Any],
-    audit: dict[str, Any],
-    route: dict[str, Any],
-    language: str,
-    validation_commit: str,
-    current_commit: str,
-    deadline: float,
-) -> dict[str, Any]:
-    finding_id = str(finding.get("finding_id") or finding.get("id") or "")
-    title = str(finding.get("title") or finding_id)
-    language = str(route.get("language") or language)
-    item = empty_item(finding_id, title, language=language)
-    item["route"] = dict(route)
-    item["route_status"] = str(route.get("status") or "unknown")
-    item["format"] = _format(route)
-    directory = finding_dir(paths, finding_id)
-    directory.mkdir(parents=True, exist_ok=True)
-
-    bundle, material_gaps = material(
-        finding,
-        audit,
-        validation_root=Path(str(state["stages_dir"])) / "validate",
-        repo_commit=validation_commit,
-        current_commit=current_commit,
-    )
-    item["audit_severity"] = str(bundle["audit"].get("severity") or "unknown")
-    write_json(directory / "material.json", bundle)
-    if material_gaps:
-        item["status"] = "blocked"
-        item["gaps"] = material_gaps
-        return item
-    item["gaps"] = []
-
-    rerun = bool(state.get("report_rerun"))
-    draft = read_json(directory / "draft.json") if not rerun else None
-    canonical, errors = _draft_contract(draft, bundle)
-    if errors or draft is None:
-        try:
-            draft = draft_advisory(
-                context,
-                model,
-                material=bundle,
-                route=route,
-                language=language,
-                deadline=deadline,
-                receipt_file=directory / "draft.agent.json",
-            )
-        except (ReportModelError, ReportPhaseError) as exc:
-            item["status"] = _failure_status(exc)
-            item["gaps"] = [f"draft request failed: {exc}"]
-            return item
-        canonical, errors = _draft_contract(draft, bundle)
-        if errors:
-            try:
-                draft = draft_advisory(
-                    context,
-                    model,
-                    material=bundle,
-                    route=route,
-                    language=language,
-                    deadline=deadline,
-                    receipt_file=directory / "draft-repair.agent.json",
-                    violations=errors,
-                    previous_draft=draft,
-                )
-            except (ReportModelError, ReportPhaseError) as exc:
-                item["status"] = "blocked"
-                item["gaps"] = [f"draft repair request failed: {exc}"]
-                return item
-            canonical, errors = _draft_contract(draft, bundle)
-        if errors:
-            item["status"] = "blocked"
-            item["gaps"] = errors
-            return item
-    if canonical is None:
-        item["status"] = "blocked"
-        item["gaps"] = errors or ["draft is not usable"]
-        return item
-    write_json(directory / "draft.json", canonical)
-    item.update(
-        {
-            "title": canonical["title"],
-            "cwe": canonical["cwe"],
-            "severity": canonical["cvss"]["severity"],
-            "cvss": canonical["cvss"],
-            "body": canonical["body"],
-            "body_status": "ready",
-        }
-    )
-
-    review = read_json(directory / "review.json") if not rerun else None
-    if not _review_usable(review, canonical["body"]):
-        try:
-            review = review_advisory(
-                context,
-                model,
-                material=bundle,
-                draft=canonical,
-                route=route,
-                language=language,
-                deadline=deadline,
-                receipt_file=directory / "review.agent.json",
-            )
-        except (ReportModelError, ReportPhaseError) as exc:
-            item["status"] = _failure_status(exc)
-            item["gaps"] = [f"review request failed: {exc}"]
-            _write_item_artifacts(paths, item)
-            return item
-        review["body_sha256"] = body_sha256(canonical["body"])
-        write_json(directory / "review.json", review)
-    review_errors_list = review_errors(review)
-    item["review"] = _review_value(review)
-    if review_errors_list:
-        item["status"] = "blocked"
-        item["gaps"] = review_errors_list
-        _write_item_artifacts(paths, item)
-        return item
-
-    item["subject"] = _subject(route, canonical)
-    if item["format"] != "email":
-        item["form_fields"] = derive_fields(canonical["body"])
-        required = [
-            str(value).strip()
-            for value in route.get("required_fields", [])
-            if str(value).strip()
-        ]
-        missing = [field for field in required if field not in item["form_fields"]]
-        if missing:
-            item["gaps"] = [
-                "route requires fields that are not in the standard advisory body: "
-                + ", ".join(sorted(set(missing)))
-            ]
-            item["status"] = "pending"
-    route_gaps = _route_requirement_gaps(route, canonical["body"])
-    if route_gaps:
-        item["gaps"] = route_gaps
-        item["status"] = "pending"
-    if item["route_status"] == "unknown":
-        item["status"] = "pending"
-        item["gaps"] = [
-            "submission route is unresolved; the full local body is retained"
-        ]
-    if item["status"] != "pending":
-        item["status"] = "ready"
-    _write_item_artifacts(paths, item)
-    return item
-
-
-def _draft_contract(
-    draft: Any, bundle: dict[str, Any]
-) -> tuple[dict[str, Any] | None, list[str]]:
-    if not isinstance(draft, dict):
-        return None, ["draft is not an object"]
-    errors: list[str] = []
-    title = str(draft.get("title") or "").strip()
-    if not title:
-        errors.append("title is required")
-    cwe = (
-        [str(item).strip().upper() for item in draft.get("cwe", [])]
-        if isinstance(draft.get("cwe"), list)
-        else []
-    )
-    errors.extend(cwe_errors(bundle["audit"].get("cwe_ids", []), cwe))
-    value, cvss_errors = cvss_value(draft.get("cvss"))
-    errors.extend(cvss_errors)
-    body = redact(str(draft.get("body") or ""))
-    errors.extend(body_errors(body))
-    if title and section(body, "Title").strip() != title:
-        errors.append("body title does not match the draft title")
-    if value is not None:
-        errors.extend(body_score_errors(body, value))
-        declared = str(draft.get("severity") or "").lower().strip()
-        if declared and declared != value["severity"]:
-            errors.append(
-                f"declared severity {declared} does not match the recalculated "
-                f"severity {value['severity']}"
-            )
-    if errors or value is None:
-        return None, errors
-    return {
-        "title": title,
-        "cwe": cwe,
-        "severity": value["severity"],
-        "cvss": value,
-        "body": body,
-        "subject": str(draft.get("subject") or "").strip(),
-    }, []
-
-
-def _failure_status(error: Exception) -> str:
-    reason = getattr(error, "stop_reason", "")
-    return "pending" if reason in {"time_budget", "token_budget", "cost_budget"} else "blocked"
-
-
-def _review_usable(review: Any, body: str) -> bool:
-    return (
-        isinstance(review, dict)
-        and review.get("status") == "approved"
-        and review.get("body_sha256") == body_sha256(body)
-        and not review_errors(review)
-    )
-
-
-def _review_value(review: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "status": str(review.get("status") or "blocked"),
-        "independent": review.get("independent") is True,
-        "conclusion": str(review.get("conclusion") or ""),
-        "checks": review.get("checks") if isinstance(review.get("checks"), dict) else {},
-        "issues": review.get("issues") if isinstance(review.get("issues"), list) else [],
-        "model": str(review.get("model") or ""),
-        "body_sha256": str(review.get("body_sha256") or ""),
-    }
-
-
-def _route_requirement_gaps(route: dict[str, Any], body: str) -> list[str]:
-    gaps: list[str] = []
-    limit = route.get("length_limit")
-    if isinstance(limit, int) and limit > 0 and len(body) > limit:
-        gaps.append(f"route length limit {limit} is exceeded by the body")
-    encryption = str(route.get("encryption") or "").strip().lower()
-    if encryption and encryption not in {"none", "no", "n/a", "not required", "optional"}:
-        gaps.append(
-            "route requires encryption or a PGP key; prepare the protected package manually"
-        )
-    if route.get("attachment_rules"):
-        gaps.append(
-            "route has attachment rules; prepare the attachment package manually"
-        )
-    return gaps
-
-
-def _format(route: dict[str, Any]) -> str:
-    kind = str(route.get("kind") or "")
-    return (
-        kind
-        if kind in {"email", "github_advisory", "github_form", "web_form"}
-        else "github_advisory"
-    )
-
-
-def _subject(route: dict[str, Any], draft: dict[str, Any]) -> str:
-    if _format(route) != "email":
-        return ""
-    return (
-        str(draft.get("subject") or "").strip()
-        or str(route.get("subject_template") or "").strip()
-        or f"Security report: {draft['title']}"
-    )
-
-
-def _write_item_artifacts(paths: ReportPaths, item: dict[str, Any]) -> None:
-    find_id = str(item["finding_id"])
-    item["artifacts"] = [
-        str(paths.submissions_dir / f"{finding_key(find_id)}.md"),
-        str(paths.submissions_dir / f"{finding_key(find_id)}.json"),
-    ]
-    if item.get("body_status") == "ready" and item.get("body"):
-        _write_submission(paths, item)
-
-
-def _write_submission(paths: ReportPaths, item: dict[str, Any]) -> None:
-    find_id = str(item["finding_id"])
-    name = finding_key(find_id)
-    write_text(paths.submissions_dir / f"{name}.md", item["body"])
-    write_json(
-        paths.submissions_dir / f"{name}.json",
-        {
-            "finding_id": find_id,
-            "format": item["format"],
-            "route": item["route"],
-            "recipient": item["route"].get("recipient", ""),
-            "subject": item["subject"],
-            "form_fields": item["form_fields"],
-            "body_sha256": body_sha256(item["body"]),
-            "body_file": str(paths.submissions_dir / f"{name}.md"),
-            "status": item["status"],
-        },
-    )
-
-
-def _reset(paths: ReportPaths) -> None:
-    for directory in (paths.findings_dir, paths.submissions_dir):
-        shutil.rmtree(directory, ignore_errors=True)
-    for path in (
-        paths.report_file,
-        paths.routes_file,
-        paths.index_file,
-        paths.summary_file,
-        paths.state_file,
-    ):
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
-    ensure_dirs(paths)
-
-
-def _blocked_report(
-    state: RunState, paths: ReportPaths, reason: str, stop_reason: str
-) -> dict[str, Any]:
-    report = empty_state(state, paths)
-    report["status"] = "blocked"
-    report["execution_status"] = "blocked"
-    report["stop_reason"] = stop_reason
-    report["language"] = state.get("config", {}).get("report_language", "en")
-    report["gaps"] = [{"id": "report-input", "reason": reason, "finding_ids": []}]
-    return report
-
-
-def _failed_report(state: RunState, paths: ReportPaths, reason: str) -> dict[str, Any]:
-    report = empty_state(state, paths)
-    report["status"] = "failed"
-    report["execution_status"] = "failed"
-    report["stop_reason"] = "internal_error"
-    report["language"] = state.get("config", {}).get("report_language", "en")
-    report["gaps"] = [{"id": "report-internal", "reason": reason, "finding_ids": []}]
-    return report
-
-
-def _status_message(report: dict[str, Any]) -> str:
-    status = report.get("status")
-    if status == "complete":
-        return "report materials are complete."
-    if status == "partial":
-        return "report materials are partial; inspect per-finding gaps."
-    if status == "blocked":
-        return "report generation is blocked; inspect the report gaps."
-    return "report generation failed."
-
-
-def _stage_summary(report: dict[str, Any], paths: ReportPaths) -> dict[str, Any]:
-    findings = report.get("findings", [])
-    return {
-        "status": report.get("status"),
-        "execution_status": report.get("execution_status"),
-        "stop_reason": report.get("stop_reason", ""),
-        "report_file": str(paths.report_file),
-        "summary_file": str(paths.summary_file),
-        "selected_finding_ids": report.get("selected_finding_ids", []),
-        "ready": sum(item.get("status") == "ready" for item in findings),
-        "blocked": sum(item.get("status") == "blocked" for item in findings),
-        "pending": sum(item.get("status") == "pending" for item in findings),
-        "direct_submit_ready": bool(report.get("direct_submit_ready")),
-    }
-
-
-def _index(report: dict[str, Any], paths: ReportPaths) -> dict[str, Any]:
-    return {
-        "run_id": report.get("run_id", ""),
-        "status": report.get("status", ""),
-        "report_file": str(paths.report_file),
-        "summary_file": str(paths.summary_file),
-        "selected_finding_ids": report.get("selected_finding_ids", []),
-        "submissions": [
-            str(paths.submissions_dir / f"{finding_key(str(item.get('finding_id', '')))}.md")
-            for item in report.get("findings", [])
-            if item.get("body_status") == "ready"
-        ],
-        "counts": {
-            "selected": len(report.get("selected_finding_ids", [])),
-            "ready": sum(
-                item.get("status") == "ready" for item in report.get("findings", [])
-            ),
-            "blocked": sum(
-                item.get("status") == "blocked" for item in report.get("findings", [])
-            ),
-            "pending": sum(
-                item.get("status") == "pending" for item in report.get("findings", [])
-            ),
-        },
-    }
-
-
-def _summary_text(report: dict[str, Any]) -> str:
-    lines = [
-        "# Report summary",
-        "",
-        f"- Run: `{report.get('run_id', '')}`",
-        f"- Repository: `{report.get('repo', '')}`",
-        f"- Tested revision: `{report.get('repo_commit', '')}`",
-        f"- Validation: `{report.get('validation_status', '')}`",
-        f"- Status: `{report.get('status', '')}`",
-        f"- Direct submit ready: `{str(bool(report.get('direct_submit_ready'))).lower()}`",
-        "",
-        "This stage only writes local draft materials. It never sends mail, opens an",
-        "advisory, or calls a submission API.",
-        "",
-        "| Finding | Status | Route | CVSS | Gaps |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    for item in report.get("findings", []):
-        cvss = item.get("cvss") or {}
-        score = cvss.get("base_score")
-        gaps = "; ".join(str(gap) for gap in item.get("gaps", [])) or ""
-        row = [
-            str(item.get("finding_id", "")),
-            str(item.get("status", "")),
-            str(item.get("route_status", "")),
-            f"{score} ({cvss.get('severity', '')})" if score is not None else "unknown",
-            gaps,
-        ]
-        lines.append("| " + " | ".join(value.replace("|", "\\|") for value in row) + " |")
-    if not report.get("findings"):
-        lines.append(
-            f"| none | {report.get('status', '')} | - | - | no confirmed finding selected |"
-        )
-    top_gaps = report.get("gaps", [])
-    if top_gaps:
-        lines.extend(["", "## Gaps", ""])
-        for gap in top_gaps:
-            lines.append(f"- {gap.get('reason', '')}")
-    lines.extend(["", "## Submissions", ""])
-    submissions = [
-        item for item in report.get("findings", []) if item.get("body_status") == "ready"
-    ]
-    if submissions:
-        for item in submissions:
-            lines.append(
-                f"- `submissions/{finding_key(str(item.get('finding_id', '')))}.md`"
-            )
-    else:
-        lines.append("- none")
-    return "\n".join(lines) + "\n"

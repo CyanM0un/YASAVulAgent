@@ -1,31 +1,49 @@
-"""Run the audit graph and persist its stage record."""
+"""Stage 3 (audit): AuditRootAgent + long-lived Specialists + context-isolated Verifiers."""
 
 from __future__ import annotations
 
-from dataclasses import replace
+import asyncio
+import json
+import logging
+import time
+from collections import defaultdict
+from importlib.resources import files
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from langgraph.errors import GraphRecursionError
 from langgraph.runtime import Runtime
 
+from ...agent.artifacts import ToolResultStore, atomic_write_json
+from ...agent.model import build_chat_model
+from ...agent.runtime import run_coroutine
+from ...agent.session import AgentCoordinator, AgentSession
+from ...agent.toolboxes import (
+    FsToolbox,
+    MemoryToolbox,
+    ReadCache,
+    YasaMcpManager,
+    YasaToolbox,
+)
 from ...agent.usage import UsageRecorder
+from ...agent.workspace import WorkspaceStore
 from ...config import load_settings
 from ...observability import trace_node
 from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
-from .budget import AuditBudget
-from .framework import NODE_NAMES
-from .mcp_pool import SharedYasaMcp
-from .schema import AuditState, empty_state
-from .storage import (
-    AuditPaths,
-    audit_paths,
-    hydrate_audit_state,
-    load_json,
-    persist_audit_state,
-    unique,
-)
+from ..common import record_stage
+from .report_md import render_audit_markdown
+from .tools import specialist_tools, verifier_tools
+
+
+logger = logging.getLogger(__name__)
+
+
+def _load_prompt(name: str) -> str:
+    return files("yasa_vulnagent.stages.audit.prompts").joinpath(name).read_text(encoding="utf-8")
+
+
+def _workspace_path(state: RunState) -> Path:
+    return Path(state["stages_dir"]).parent / "workspace.sqlite"
 
 
 @trace_node("workflow.audit")
@@ -33,330 +51,372 @@ def run_stage(
     state: RunState,
     runtime: Runtime[RunContext] | None = None,
 ) -> dict[str, object]:
-    """Run the audit outer graph and persist its stage record."""
-    from ..common import record_stage
-    from .graph import build_audit_graph
-
     context = runtime.context if runtime is not None else RunContext(settings=load_settings())
-    usage = context.usage or UsageRecorder(
-        context.settings.usage_price_table,
-        max_tokens=context.settings.audit_max_total_tokens,
-        max_cost=context.settings.audit_max_total_cost,
-    )
-    usage.configure_limits(
-        max_tokens=context.settings.audit_max_total_tokens,
-        max_cost=context.settings.audit_max_total_cost,
-    )
-    context = replace(context, usage=usage)
-    context = replace(
-        context,
-        audit_budget=context.audit_budget or AuditBudget.create(context.settings.audit_timeout),
-    )
-    owns_mcp = context.yasa_mcp is None
-    shared_mcp: SharedYasaMcp | None = None
-    if owns_mcp and state.get("repository"):
-        shared_mcp = SharedYasaMcp(
-            context.settings,
-            Path(str(state.get("repository") or "")),
-        )
-        context = replace(context, yasa_mcp=shared_mcp)
+    settings = context.settings
     started_at = utc_now()
-    paths = audit_paths(state["stages_dir"])
-    paths.root.mkdir(parents=True, exist_ok=True)
-    start_update = record_stage(
+    artifact_dir = Path(state["stages_dir"]) / "audit"
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    repository = Path(state["repository"]).expanduser().resolve()
+
+    running = record_stage(
         "audit",
         state,
         status="running",
-        message="audit graph is running.",
+        message="audit stage is running.",
         started_at=started_at,
-        details={"state_file": str(paths.state_file)},
     )
-    running_state: RunState = {**state, **start_update}
-    audit_state: AuditState = {}
+    working_state: RunState = {**state, **running}
+
+    usage = context.usage or UsageRecorder(
+        settings.usage_price_table,
+        max_tokens=settings.budget.max_total_tokens,
+        max_cost=settings.budget.max_total_cost,
+    )
+
+    workspace = WorkspaceStore(_workspace_path(working_state))
     try:
-        audit_state = _begin_invocation(_load_or_create(running_state, paths))
-        persist_audit_state(audit_state)
-        result = build_audit_graph().invoke(
-            audit_state,
-            context=context,
-            config={"recursion_limit": context.settings.audit_recursion_limit},
+        status, summary, sessions_snap = run_coroutine(
+            _run_audit_async(
+                repository=repository,
+                artifact_dir=artifact_dir,
+                audit_mode=str(working_state.get("audit_mode") or settings.audit_mode),
+                context=context,
+                workspace=workspace,
+                usage=usage,
+            )
         )
-    except GraphRecursionError:
-        result = _mark_recursion_limit(audit_state, paths)
-    except Exception as exc:
-        record_stage(
-            "audit",
-            running_state,
-            status="failed",
-            message="audit graph failed.",
-            started_at=started_at,
-            details={
-                "state_file": str(paths.state_file),
-                "error": str(exc),
+        findings = workspace.list_findings()
+        usage_snap = usage.snapshot("audit")
+        audit_file = artifact_dir / "audit.json"
+        report_file = artifact_dir / "report.md"
+
+        counts = {
+            "total": len(findings),
+            "confirmed": sum(1 for f in findings if f["status"] == "confirmed"),
+            "needs_validation": sum(1 for f in findings if f["status"] == "needs_validation"),
+            "rejected": sum(1 for f in findings if f["status"] == "rejected"),
+            "candidate": sum(1 for f in findings if f["status"] == "candidate"),
+        }
+        atomic_write_json(
+            audit_file,
+            {
+                "status": status,
+                "summary": summary,
+                "counts": counts,
+                "findings": findings,
+                "sessions": sessions_snap,
+                "usage": usage_snap["totals"],
             },
         )
-        raise
-    finally:
-        if shared_mcp is not None:
-            shared_mcp.close()
+        report_file.write_text(
+            render_audit_markdown(
+                findings=findings,
+                summary=summary,
+                usage_totals=usage_snap["totals"],
+                sessions=sessions_snap,
+            ),
+            encoding="utf-8",
+        )
+        usage.write(artifact_dir / "usage.json", stage_prefix="audit")
 
-    summary = _summary(result, paths)
-    usage.write(paths.usage_file, stage_prefix="audit")
-    summary["usage"] = usage.snapshot()["totals"]
-    status = str(result.get("status", "partial"))
-    if status not in {"complete", "partial", "degraded", "failed"}:
-        status = "partial"
-    final_update = record_stage(
-        "audit",
-        {**running_state, "audit": summary},
-        status=status,
-        message=(
-            "Audit graph failed."
-            if status == "failed"
-            else f"Audit graph finished with status {status}."
-        ),
-        started_at=started_at,
-        details=summary,
-    )
-    final_update["audit"] = summary
-    return final_update
-
-
-def _load_or_create(run_state: RunState, paths: AuditPaths) -> AuditState:
-    if paths.state_file.is_file():
-        try:
-            existing = load_json(paths.state_file)
-        except (OSError, ValueError):
-            paths.state_file.replace(paths.state_file.with_suffix(".corrupt.json"))
-        else:
-            existing["references"] = _references(run_state)
-            existing.setdefault("mode", str(run_state.get("audit_mode") or "combined"))
-            framework = existing.setdefault("framework", {})
-            # Drop implementation-status fields from older audit states.
-            framework.pop("scaffold", None)
-            framework.pop("pending_nodes", None)
-            return cast(AuditState, hydrate_audit_state(existing, paths))
-    result = empty_state(run_state, paths)
-    result["references"] = _references(run_state)
-    persist_audit_state(result)
-    return result
-
-
-def _begin_invocation(state: AuditState) -> AuditState:
-    """Start a new audit invocation with fresh per-node visit counters.
-
-    ``executed`` remains an append-only trail across invocations.  Only the
-    transient ``node_visit_limit`` stop reason is cleared; structural stop
-    reasons such as input gaps are preserved.
-    """
-    updated = dict(state)
-    framework = dict(updated.get("framework") or {})
-    framework["invocations"] = int(framework.get("invocations", 0)) + 1
-    framework["visits"] = {}
-    updated["framework"] = cast(Any, framework)
-    if updated.get("stop_reason") == "node_visit_limit":
-        updated["stop_reason"] = ""
-    return cast(AuditState, updated)
-
-
-def _references(run_state: RunState) -> dict[str, Any]:
-    latest: dict[str, dict[str, Any]] = {}
-    for item in run_state.get("stages", []):
-        name = item.get("name")
-        if name in {"init", "discover"}:
-            latest[str(name)] = item
-    return {
-        name: {
-            "status": record.get("status", ""),
-            "artifact_dir": record.get("artifact_dir", ""),
-            "artifact_file": record.get("artifact_file", ""),
-            "details": record.get("details", {}) if isinstance(record.get("details"), dict) else {},
+        message = (
+            f"audit {status}: {counts['total']} findings "
+            f"({counts['confirmed']} confirmed, {counts['needs_validation']} needs_validation, {counts['rejected']} rejected)"
+        )
+        stage_update = record_stage(
+            "audit",
+            working_state,
+            status=status,
+            message=message,
+            started_at=started_at,
+            details={
+                "audit_file": str(audit_file),
+                "report_file": str(report_file),
+                "counts": counts,
+                "sessions": sessions_snap,
+                "usage": usage_snap["totals"],
+            },
+        )
+        return {
+            **stage_update,
+            "audit": {
+                "status": status,
+                "audit_file": str(audit_file),
+                "report_file": str(report_file),
+                "counts": counts,
+            },
         }
-        for name, record in latest.items()
-    }
+    finally:
+        workspace.close()
 
 
-def _summary(result: AuditState, paths: AuditPaths) -> dict[str, Any]:
-    framework = result.get("framework") or {}
-    prepare = result.get("prepare") or {}
-    plan = result.get("plan") or {}
-    trace = result.get("trace") or {}
-    recon = result.get("recon") or {}
-    verify = result.get("verify") or {}
-    gate = result.get("gate") or {}
-    return {
-        "status": str(result.get("status", "partial")),
-        "mode": str(result.get("mode", "combined")),
-        "state_file": str(result.get("state_file", paths.state_file)),
-        "audit_file": str(result.get("audit_file", paths.audit_file)),
-        "prepare_file": str(result.get("prepare_file", paths.prepare_file)),
-        "business_artifact_file": str(result.get("business_file", paths.business_file)),
-        "report_file": str(result.get("report_file", paths.report_file)),
-        "index_file": str(result.get("index_file", paths.index_file)),
-        "validation_file": str(result.get("validation_file", paths.validation_file)),
-        "usage_file": str(result.get("usage_file", paths.usage_file)),
-        "executed_nodes": list(framework.get("executed", [])),
-        "implemented_nodes": list(NODE_NAMES),
-        "stop_reason": str(result.get("stop_reason", "")),
-        "verify": {
-            key: verify.get(key)
-            for key in (
-                "status",
-                "mode",
-                "source_revision",
-                "candidate_count",
-                "finding_count",
-                "confirmed_count",
-                "rejected_count",
-                "needs_validation_count",
-                "unverified_count",
-                "review_count",
-                "complete_review_count",
-                "pending_review_count",
-                "second_verifier_count",
-                "deferred_count",
-                "gaps",
-                "warnings",
-                "limitations",
-                "stop_reason",
-                "model",
-                "written_at",
-            )
-        },
-        "recon": {
-            key: recon.get(key)
-            for key in (
-                "status",
-                "mode",
-                "constraint_count",
-                "operation_count",
-                "investigation_count",
-                "logic_task_count",
-                "trace_count",
-                "scope_file_count",
-                "source_revision",
-                "gaps",
-                "warnings",
-                "limitations",
-                "stop_reason",
-                "model",
-                "written_at",
-            )
-        },
-        "gate": {
-            key: gate.get(key)
-            for key in (
-                "status",
-                "mode",
-                "source_revision",
-                "debt_count",
-                "blocking_count",
-                "task_debt_count",
-                "check_debt_count",
-                "trace_debt_count",
-                "finding_debt_count",
-                "review_debt_count",
-                "business_debt_count",
-                "blocked_count",
-                "accepted_blocked_count",
-                "gap_count",
-                "candidate_count",
-                "confirmed_count",
-                "rejected_count",
-                "needs_validation_count",
-                "validation_pending",
-                "action",
-                "stop_reason",
-                "fingerprint",
-                "written_at",
-            )
-        },
-        "trace": {
-            key: trace.get(key)
-            for key in (
-                "status",
-                "task_count",
-                "trace_count",
-                "complete_count",
-                "deferred_count",
-                "flow_count",
-                "complete_flow_count",
-                "partial_flow_count",
-                "reachable_flow_count",
-                "summary_count",
-                "gaps",
-                "model",
-            )
-        },
-        "prepare": {
-            key: prepare.get(key)
-            for key in (
-                "status",
-                "mode",
-                "routes",
-                "source_revision",
-                "scope_file_count",
-                "entries_loaded",
-                "patches_loaded",
-                "usable_patch_count",
-                "gaps",
-                "warnings",
-                "limitations",
-                "stop_reason",
-            )
-        },
-        "plan": {
-            key: plan.get(key)
-            for key in (
-                "status",
-                "mode",
-                "task_count",
-                "entry_task_count",
-                "patch_task_count",
-                "category_obligation_count",
-                "mechanism_obligation_count",
-                "category_profile_version",
-                "seed_task_count",
-                "batch_count",
-                "batch_size",
-                "gaps",
-                "warnings",
-                "limitations",
-                "stop_reason",
-                "model",
-            )
-        },
-        "limitations": [],
-    }
+async def _run_audit_async(
+    *,
+    repository: Path,
+    artifact_dir: Path,
+    audit_mode: str,
+    context: RunContext,
+    workspace: WorkspaceStore,
+    usage: UsageRecorder,
+) -> tuple[str, str, list[dict[str, Any]]]:
+    settings = context.settings
+    model = build_chat_model(
+        context,
+        stage_label="audit",
+        timeout=settings.llm.request_timeout,
+        error_cls=RuntimeError,
+    )
 
+    read_cache = ReadCache()
+    tool_store = ToolResultStore(artifact_dir / "tool-results")
+    semaphore = asyncio.Semaphore(settings.agent.max_concurrency)
+    total_timeout = settings.stage_timeout_for("audit")
+    overall_deadline = time.monotonic() + total_timeout
+    # Reserve 25% of audit budget (at least 180s when total >= 600s) for independent Phase B verification
+    verify_reserve = min(total_timeout * 0.25, 600.0) if total_timeout >= 300 else total_timeout * 0.25
+    phase_a_deadline = overall_deadline - verify_reserve
+    transcript_dir = artifact_dir / "sessions"
 
-def _mark_recursion_limit(state: AuditState, paths: AuditPaths) -> AuditState:
-    from .finalize.node import finalize
+    finished_phase_a: dict[str, Any] = {}
+    coordinator = AgentCoordinator(
+        stage="audit",
+        deadline=phase_a_deadline,
+        max_subagents=max(3, min(6, settings.agent.max_concurrency + 2)),
+        max_worker_rounds=45,
+        max_worker_calls=80,
+        workspace=workspace,
+    )
 
-    latest = state
-    if paths.state_file.is_file():
-        try:
-            latest = cast(AuditState, hydrate_audit_state(load_json(paths.state_file), paths))
-        except (OSError, ValueError):
-            pass
-    latest = {
-        **latest,
-        "status": "partial",
-        "stop_reason": "recursion_limit",
-        "next_action": "finalize",
-        "warnings": unique(
-            [
-                *latest.get("warnings", []),
-                "audit graph reached the recursion limit",
+    mcp_cm = (
+        YasaMcpManager(settings, repository)
+        if context.yasa_mcp is None
+        else _NullAsyncContext(context.yasa_mcp)
+    )
+    async with mcp_cm as mcp:
+        mcp_session = getattr(mcp, "session", mcp)
+        yasa_tools = YasaToolbox(mcp_session, repository).langchain_tools()
+
+        # --- Phase A: AuditRootAgent + 3-6 Long-Lived AuditSpecialists ---
+        def build_specialist(session_id: str, name: str, role: str, scope_paths: list[str]) -> AgentSession:
+            tools = [
+                *FsToolbox(repository, scope_paths=scope_paths, cache=read_cache).langchain_tools(),
+                *yasa_tools,
+                *MemoryToolbox(workspace, stage="audit", session_id=session_id).langchain_tools(),
+                *specialist_tools(workspace, repository, session_id=session_id),
             ]
-        ),
-    }
-    framework = dict(latest.get("framework") or {})
-    executed = list(framework.get("executed", []))
-    if not executed or executed[-1] != "finalize":
-        executed.append("finalize")
-    framework["executed"] = executed
-    latest["framework"] = framework
-    finalize(latest)
-    persist_audit_state(latest)
-    return latest
+            return AgentSession(
+                session_id=session_id,
+                name=name,
+                role=role,
+                stage="audit.specialist",
+                model=model,
+                system_prompt=_load_prompt("specialist.md"),
+                tools=tools,
+                context_tokens=settings.agent.context_tokens,
+                compaction_trigger=settings.agent.compaction_trigger,
+                compaction_target=settings.agent.compaction_target,
+                tool_result_tokens=settings.agent.tool_result_tokens,
+                max_retries=settings.agent.max_retries,
+                request_timeout=settings.llm.request_timeout,
+                usage=usage,
+                tool_store=tool_store,
+                model_semaphore=semaphore,
+                transcript_dir=transcript_dir,
+                parent_session_id="audit-root",
+                stop_tools=("agent_finish",),
+            )
+
+        coordinator.set_subagent_builder(build_specialist)
+
+        root_tools = [
+            *FsToolbox(repository, cache=read_cache).langchain_tools(),
+            *yasa_tools,
+            *MemoryToolbox(workspace, stage="audit", session_id="audit-root").langchain_tools(),
+            *coordinator.root_tools(),
+            *specialist_tools(
+                workspace,
+                repository,
+                session_id="audit-root",
+                include_finish_phase=True,
+                finished_sink=finished_phase_a,
+            ),
+        ]
+        root_session = AgentSession(
+            session_id="audit-root",
+            name="Audit Root Agent",
+            role="audit_root",
+            stage="audit.root",
+            model=model,
+            system_prompt=_load_prompt("root.md"),
+            tools=root_tools,
+            context_tokens=settings.agent.context_tokens,
+            compaction_trigger=settings.agent.compaction_trigger,
+            compaction_target=settings.agent.compaction_target,
+            tool_result_tokens=settings.agent.tool_result_tokens,
+            max_retries=settings.agent.max_retries,
+            request_timeout=settings.llm.request_timeout,
+            usage=usage,
+            tool_store=tool_store,
+            model_semaphore=semaphore,
+            transcript_dir=transcript_dir,
+            stop_tools=("finish_audit_phase",),
+        )
+        coordinator.register_session(root_session)
+
+        overview = str(workspace.get_kv("overview_markdown", "") or "")
+        entries = workspace.list_entries()
+        history = workspace.list_security_history()
+        entry_groups = _summarize_entries_by_module(entries)
+        root_prompt = json.dumps(
+            {
+                "repository": str(repository),
+                "audit_mode": audit_mode,
+                "overview_excerpt": overview[:5000],
+                "entry_count": len(entries),
+                "entry_modules": entry_groups,
+                "security_history": [
+                    {"sha": h["commit_sha"][:10], "category": h["category"], "subject": h["subject"]}
+                    for h in history[:12]
+                ],
+                "instruction": (
+                    "Orchestrate static vulnerability auditing by spawning 3-6 broad attack-surface "
+                    "AuditSpecialists, waiting for them, checking coverage/findings, and calling finish_audit_phase."
+                ),
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        phase_a_result = await root_session.run_turn(
+            root_prompt,
+            task_id="audit-root",
+            stage_label="audit.root",
+            deadline=phase_a_deadline,
+            max_rounds=24,
+            max_model_calls=40,
+            finalize_on_exhaustion=True,
+        )
+        await coordinator.wait()
+        workspace.upsert_session(root_session.snapshot())
+
+        # --- Phase B: Independent, Context-Isolated Long-Lived Verifiers ---
+        candidates = workspace.list_findings(statuses=("candidate",))
+        verifier_snaps: list[dict[str, Any]] = []
+        if candidates and time.monotonic() < overall_deadline and not usage.exceeded():
+            buckets = _bucket_findings(
+                candidates,
+                max_buckets=max(1, min(3, settings.agent.max_concurrency)),
+            )
+
+            async def _run_verifier_bucket(bucket_idx: int, bucket_findings: list[dict[str, Any]]) -> dict[str, Any]:
+                vid = f"audit-verifier-{bucket_idx + 1}"
+                v_tools = [
+                    *FsToolbox(repository, cache=read_cache).langchain_tools(),
+                    *yasa_tools,
+                    *verifier_tools(workspace),
+                ]
+                v_session = AgentSession(
+                    session_id=vid,
+                    name=f"Audit Verifier #{bucket_idx + 1}",
+                    role="audit_verifier",
+                    stage="audit.verify",
+                    model=model,
+                    system_prompt=_load_prompt("verifier.md"),
+                    tools=v_tools,
+                    context_tokens=settings.agent.context_tokens,
+                    compaction_trigger=settings.agent.compaction_trigger,
+                    compaction_target=settings.agent.compaction_target,
+                    tool_result_tokens=settings.agent.tool_result_tokens,
+                    max_retries=settings.agent.max_retries,
+                    request_timeout=settings.llm.request_timeout,
+                    usage=usage,
+                    tool_store=tool_store,
+                    model_semaphore=semaphore,
+                    transcript_dir=transcript_dir,
+                    stop_tools=("agent_finish",),
+                )
+                v_prompt = json.dumps(
+                    {
+                        "repository": str(repository),
+                        "assigned_findings": [
+                            {
+                                "finding_id": f["finding_id"],
+                                "title": f["title"],
+                                "cwe_id": f["cwe_id"],
+                                "severity": f["severity"],
+                                "location": f"{f['file_path']}:{f['line_start']}-{f['line_end']}",
+                            }
+                            for f in bucket_findings
+                        ],
+                        "instruction": (
+                            "Independently verify every assigned finding by inspecting source code and "
+                            "searching for counterevidence. Call submit_static_verdict for each one, then agent_finish."
+                        ),
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                await v_session.run_turn(
+                    v_prompt,
+                    task_id=vid,
+                    stage_label="audit.verify",
+                    deadline=overall_deadline,
+                    max_rounds=max(16, len(bucket_findings) * 6),
+                    max_model_calls=max(24, len(bucket_findings) * 8),
+                    finalize_on_exhaustion=True,
+                )
+                snap = v_session.snapshot()
+                workspace.upsert_session(snap)
+                return snap
+
+            verifier_snaps = list(
+                await asyncio.gather(
+                    *(_run_verifier_bucket(idx, grp) for idx, grp in enumerate(buckets))
+                )
+            )
+
+    all_sessions = [*coordinator.list_agents(), *verifier_snaps]
+    remaining_unverified = workspace.list_findings(statuses=("candidate",))
+    phase_a_ok = phase_a_result.stop_reason in {"finish_tool", "complete"}
+    status = "complete" if (phase_a_ok and not remaining_unverified and not usage.exceeded()) else "partial"
+    summary = finished_phase_a.get("summary") or phase_a_result.content.strip() or f"audit {status}"
+    return status, summary, all_sessions
+
+
+def _summarize_entries_by_module(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for entry in entries:
+        parts = Path(entry["path"]).parts
+        module = "/".join(parts[:2]) if len(parts) >= 2 else (parts[0] if parts else ".")
+        grouped[module].append(entry)
+    return [
+        {
+            "module": mod,
+            "entry_count": len(items),
+            "sample_entries": [f"{i['path']}:{i['line_start']} ({i['name']})" for i in items[:6]],
+        }
+        for mod, items in sorted(grouped.items())
+    ]
+
+
+def _bucket_findings(findings: list[dict[str, Any]], *, max_buckets: int) -> list[list[dict[str, Any]]]:
+    by_module: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for f in findings:
+        parts = Path(f["file_path"]).parts
+        mod = "/".join(parts[:2]) if len(parts) >= 2 else (parts[0] if parts else ".")
+        by_module[mod].append(f)
+    buckets: list[list[dict[str, Any]]] = [[] for _ in range(max(1, min(max_buckets, len(by_module))))]
+    for mod, items in sorted(by_module.items(), key=lambda kv: len(kv[1]), reverse=True):
+        target = min(buckets, key=len)
+        target.extend(items)
+    return [b for b in buckets if b]
+
+
+class _NullAsyncContext:
+    def __init__(self, value: Any) -> None:
+        self.session = value
+
+    async def __aenter__(self) -> "_NullAsyncContext":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None

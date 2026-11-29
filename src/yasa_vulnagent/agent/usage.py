@@ -1,3 +1,5 @@
+"""Thread-safe usage accounting with cache hit, reasoning token, session, and cost telemetry."""
+
 from __future__ import annotations
 
 import json
@@ -6,12 +8,29 @@ from pathlib import Path
 from typing import Any
 
 
-class UsageRecorder:
-    """Thread-safe token usage accounting for one run.
+# Built-in reference pricing (CNY per 1M tokens) for common DeepSeek models when no
+# custom price table is supplied. Custom price_table files override these defaults.
+_BUILTIN_PRICES: dict[str, dict[str, float]] = {
+    "deepseek-chat": {
+        "input_per_million": 2.0,
+        "cache_hit_per_million": 0.2,
+        "output_per_million": 3.0,
+    },
+    "deepseek-reasoner": {
+        "input_per_million": 2.0,
+        "cache_hit_per_million": 0.2,
+        "output_per_million": 3.0,
+    },
+    "deepseek-flash": {
+        "input_per_million": 2.0,
+        "cache_hit_per_million": 0.2,
+        "output_per_million": 3.0,
+    },
+}
 
-    Limits are soft: a call is recorded after it completes, so one final call may
-    overshoot a limit.  ``exceeded`` is checked before the next model call.
-    """
+
+class UsageRecorder:
+    """Thread-safe token and cost accounting across sessions and stages."""
 
     def __init__(
         self,
@@ -22,21 +41,10 @@ class UsageRecorder:
     ) -> None:
         self._lock = threading.Lock()
         self._records: list[dict[str, Any]] = []
-        self._prices = _load_prices(price_table)
+        self._prices: dict[str, dict[str, Any]] = {**_BUILTIN_PRICES, **_load_prices(price_table)}
         self._max_tokens = max(0, int(max_tokens))
         self._max_cost = max(0.0, float(max_cost))
-        self._totals: dict[str, float | int] = {
-            "calls": 0,
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-            "total_tokens": 0,
-            "estimated_prompt_tokens": 0,
-            "attempts": 0,
-            "retries": 0,
-            "compactions": 0,
-            "tool_calls": 0,
-            "cost": 0.0,
-        }
+        self._totals: dict[str, float | int] = _empty_totals()
 
     def configure_limits(
         self,
@@ -55,7 +63,7 @@ class UsageRecorder:
                 self._max_cost = float(max_cost)
 
     def exceeded(self) -> str:
-        """Return the first exhausted soft limit, or an empty string."""
+        """Return the first exhausted budget limit, or an empty string."""
         with self._lock:
             return self._exceeded_locked()
 
@@ -66,6 +74,8 @@ class UsageRecorder:
         task_id: str,
         model: str,
         usage: Any,
+        response_metadata: Any = None,
+        session_id: str = "",
         estimated_prompt_tokens: int = 0,
         attempts: int = 1,
         retries: int = 0,
@@ -73,19 +83,32 @@ class UsageRecorder:
         tool_calls: int = 0,
         source: str = "provider",
     ) -> None:
-        prompt, completion, total = _usage_values(usage)
+        details = extract_usage_details(usage, response_metadata)
+        prompt = details["prompt_tokens"]
+        cached = details["cached_prompt_tokens"]
+        uncached = details["uncached_prompt_tokens"]
+        completion = details["completion_tokens"]
+        reasoning = details["reasoning_tokens"]
+        total = details["total_tokens"]
         estimated = int(estimated_prompt_tokens)
         if total <= 0 and estimated > 0:
             prompt = estimated
+            uncached = estimated
+            cached = 0
             total = estimated
             if source == "provider":
                 source = "estimated"
-        record = {
+
+        record: dict[str, Any] = {
             "stage": stage,
             "task_id": task_id,
+            "session_id": session_id or task_id,
             "model": model,
             "prompt_tokens": prompt,
+            "cached_prompt_tokens": cached,
+            "uncached_prompt_tokens": uncached,
             "completion_tokens": completion,
+            "reasoning_tokens": reasoning,
             "total_tokens": total,
             "estimated_prompt_tokens": estimated,
             "attempts": int(attempts),
@@ -97,10 +120,13 @@ class UsageRecorder:
         record["cost"] = self._cost(record)
         with self._lock:
             self._records.append(record)
+            self._totals["calls"] += 1
             for key in (
-                "calls",
                 "prompt_tokens",
+                "cached_prompt_tokens",
+                "uncached_prompt_tokens",
                 "completion_tokens",
+                "reasoning_tokens",
                 "total_tokens",
                 "estimated_prompt_tokens",
                 "attempts",
@@ -108,22 +134,12 @@ class UsageRecorder:
                 "compactions",
                 "tool_calls",
             ):
-                self._totals[key] += 1 if key == "calls" else int(record[key])
-            self._totals["cost"] = float(self._totals["cost"]) + float(record["cost"] or 0.0)
+                self._totals[key] += int(record[key])
+            self._totals["cost"] = round(
+                float(self._totals["cost"]) + float(record["cost"] or 0.0), 8
+            )
 
-    def add_retry(self, count: int = 1) -> None:
-        """Retries are recorded with their successful call; nothing global to mutate."""
-
-    def snapshot(self, stage: str | None = None) -> dict[str, Any]:
-        with self._lock:
-            records = [dict(item) for item in self._records if stage is None or item["stage"] == stage]
-            limits = self._limits()
-            exceeded = self._exceeded_locked()
-        return _summarize(records, limits=limits, exceeded=exceeded)
-
-    def write(self, path: Path, stage_prefix: str | None = None) -> None:
-        from .artifacts import atomic_write_json
-
+    def snapshot(self, stage_prefix: str | None = None) -> dict[str, Any]:
         with self._lock:
             records = [
                 dict(item)
@@ -132,11 +148,12 @@ class UsageRecorder:
             ]
             limits = self._limits()
             exceeded = self._exceeded_locked()
-        payload = _summarize(
-            records,
-            limits=limits,
-            exceeded=exceeded,
-        )
+        return _summarize(records, limits=limits, exceeded=exceeded)
+
+    def write(self, path: Path, stage_prefix: str | None = None) -> None:
+        from .artifacts import atomic_write_json
+
+        payload = self.snapshot(stage_prefix=stage_prefix)
         atomic_write_json(path, payload)
 
     def _limits(self) -> dict[str, Any]:
@@ -149,21 +166,95 @@ class UsageRecorder:
     def _exceeded_locked(self) -> str:
         if self._max_tokens > 0 and self._totals["total_tokens"] >= self._max_tokens:
             return "token_budget"
-        if self._max_cost > 0 and self._prices and self._totals["cost"] >= self._max_cost:
+        if self._max_cost > 0 and self._prices and float(self._totals["cost"]) >= self._max_cost:
             return "cost_budget"
         return ""
 
     def _cost(self, record: dict[str, Any]) -> float | None:
-        if not self._prices:
-            return None
-        price = self._prices.get(record["model"])
+        price = _match_price(self._prices, str(record.get("model") or ""))
         if not price:
             return None
-        return round(
-            record["prompt_tokens"] / 1_000_000 * float(price.get("input_per_million", 0.0))
-            + record["completion_tokens"] / 1_000_000 * float(price.get("output_per_million", 0.0)),
-            8,
+        input_rate = float(price.get("input_per_million", 0.0))
+        cache_rate = float(price.get("cache_hit_per_million", input_rate))
+        output_rate = float(price.get("output_per_million", 0.0))
+        cost = (
+            record["uncached_prompt_tokens"] / 1_000_000 * input_rate
+            + record["cached_prompt_tokens"] / 1_000_000 * cache_rate
+            + record["completion_tokens"] / 1_000_000 * output_rate
         )
+        return round(cost, 8)
+
+
+def extract_usage_details(usage: Any, response_metadata: Any = None) -> dict[str, int]:
+    prompt = completion = total = cached = reasoning = 0
+    if isinstance(usage, dict):
+        prompt = int(usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0)
+        completion = int(usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0)
+        total = int(usage.get("total_tokens", prompt + completion) or 0)
+        in_details = usage.get("input_token_details") or {}
+        if isinstance(in_details, dict):
+            cached = int(in_details.get("cache_read", in_details.get("cached_tokens", 0)) or 0)
+        out_details = usage.get("output_token_details") or {}
+        if isinstance(out_details, dict):
+            reasoning = int(out_details.get("reasoning", out_details.get("reasoning_tokens", 0)) or 0)
+    elif usage is not None:
+        prompt = int(getattr(usage, "input_tokens", 0) or 0)
+        completion = int(getattr(usage, "output_tokens", 0) or 0)
+        total = int(getattr(usage, "total_tokens", prompt + completion) or 0)
+
+    if isinstance(response_metadata, dict):
+        raw = response_metadata.get("token_usage") or {}
+        if isinstance(raw, dict):
+            if not prompt:
+                prompt = int(raw.get("prompt_tokens", 0) or 0)
+            if not completion:
+                completion = int(raw.get("completion_tokens", 0) or 0)
+            if not total:
+                total = int(raw.get("total_tokens", prompt + completion) or 0)
+            if not cached:
+                prompt_details = raw.get("prompt_tokens_details") or {}
+                cached = int(
+                    raw.get("prompt_cache_hit_tokens", 0)
+                    or (prompt_details.get("cached_tokens", 0) if isinstance(prompt_details, dict) else 0)
+                    or 0
+                )
+            if not reasoning:
+                comp_details = raw.get("completion_tokens_details") or {}
+                if isinstance(comp_details, dict):
+                    reasoning = int(comp_details.get("reasoning_tokens", 0) or 0)
+
+    prompt = max(0, prompt)
+    completion = max(0, completion)
+    cached = min(max(0, cached), prompt)
+    uncached = prompt - cached
+    reasoning = max(0, reasoning)
+    total = max(total, prompt + completion)
+    return {
+        "prompt_tokens": prompt,
+        "cached_prompt_tokens": cached,
+        "uncached_prompt_tokens": uncached,
+        "completion_tokens": completion,
+        "reasoning_tokens": reasoning,
+        "total_tokens": total,
+    }
+
+
+def _empty_totals() -> dict[str, float | int]:
+    return {
+        "calls": 0,
+        "prompt_tokens": 0,
+        "cached_prompt_tokens": 0,
+        "uncached_prompt_tokens": 0,
+        "completion_tokens": 0,
+        "reasoning_tokens": 0,
+        "total_tokens": 0,
+        "estimated_prompt_tokens": 0,
+        "attempts": 0,
+        "retries": 0,
+        "compactions": 0,
+        "tool_calls": 0,
+        "cost": 0.0,
+    }
 
 
 def _summarize(
@@ -172,52 +263,93 @@ def _summarize(
     limits: dict[str, Any] | None = None,
     exceeded: str = "",
 ) -> dict[str, Any]:
-    totals = {
-        "calls": len(records),
-        "prompt_tokens": sum(item["prompt_tokens"] for item in records),
-        "completion_tokens": sum(item["completion_tokens"] for item in records),
-        "total_tokens": sum(item["total_tokens"] for item in records),
-        "estimated_prompt_tokens": sum(item["estimated_prompt_tokens"] for item in records),
-        "attempts": sum(item["attempts"] for item in records),
-        "retries": sum(item["retries"] for item in records),
-        "compactions": sum(item["compactions"] for item in records),
-        "tool_calls": sum(item["tool_calls"] for item in records),
-        "cost": sum(item["cost"] or 0.0 for item in records),
-    }
-    by_stage: dict[str, dict[str, int]] = {}
-    by_task: dict[str, dict[str, int]] = {}
+    totals = _empty_totals()
+    totals["calls"] = len(records)
+    for key in (
+        "prompt_tokens",
+        "cached_prompt_tokens",
+        "uncached_prompt_tokens",
+        "completion_tokens",
+        "reasoning_tokens",
+        "total_tokens",
+        "estimated_prompt_tokens",
+        "attempts",
+        "retries",
+        "compactions",
+        "tool_calls",
+    ):
+        totals[key] = sum(int(item.get(key, 0)) for item in records)
+    totals["cost"] = round(sum(float(item.get("cost") or 0.0) for item in records), 6)
+    prompt_total = int(totals["prompt_tokens"])
+    totals["cache_hit_ratio"] = (
+        round(int(totals["cached_prompt_tokens"]) / prompt_total, 4) if prompt_total > 0 else 0.0
+    )
+
+    by_stage: dict[str, dict[str, Any]] = {}
+    by_session: dict[str, dict[str, Any]] = {}
     for item in records:
-        for bucket, key in ((by_stage, item["stage"]), (by_task, item["task_id"])):
+        for bucket, key in (
+            (by_stage, str(item["stage"])),
+            (by_session, str(item.get("session_id") or item["task_id"])),
+        ):
             target = bucket.setdefault(
                 key,
-                {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0},
+                {
+                    "calls": 0,
+                    "prompt_tokens": 0,
+                    "cached_prompt_tokens": 0,
+                    "uncached_prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "total_tokens": 0,
+                    "compactions": 0,
+                    "tool_calls": 0,
+                    "cost": 0.0,
+                },
             )
-            target["prompt_tokens"] += item["prompt_tokens"]
-            target["completion_tokens"] += item["completion_tokens"]
-            target["total_tokens"] += item["total_tokens"]
             target["calls"] += 1
+            for field in (
+                "prompt_tokens",
+                "cached_prompt_tokens",
+                "uncached_prompt_tokens",
+                "completion_tokens",
+                "reasoning_tokens",
+                "total_tokens",
+                "compactions",
+                "tool_calls",
+            ):
+                target[field] += int(item.get(field, 0))
+            target["cost"] = round(target["cost"] + float(item.get("cost") or 0.0), 6)
+
+    for bucket in (by_stage, by_session):
+        for entry in bucket.values():
+            p = int(entry["prompt_tokens"])
+            entry["cache_hit_ratio"] = (
+                round(int(entry["cached_prompt_tokens"]) / p, 4) if p > 0 else 0.0
+            )
+
     return {
         "totals": totals,
         "limits": dict(limits or {}),
         "exceeded": exceeded,
         "by_stage": by_stage,
-        "by_task": by_task,
+        "by_session": by_session,
         "records": records,
     }
 
 
-def _usage_values(usage: Any) -> tuple[int, int, int]:
-    if usage is None:
-        return 0, 0, 0
-    if isinstance(usage, dict):
-        prompt = int(usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0)
-        completion = int(usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0)
-        total = int(usage.get("total_tokens", prompt + completion) or 0)
-        return prompt, completion, total
-    prompt = int(getattr(usage, "input_tokens", 0) or 0)
-    completion = int(getattr(usage, "output_tokens", 0) or 0)
-    total = int(getattr(usage, "total_tokens", prompt + completion) or 0)
-    return prompt, completion, total
+def _match_price(prices: dict[str, dict[str, Any]], model: str) -> dict[str, Any] | None:
+    if not model:
+        return None
+    if model in prices:
+        return prices[model]
+    short = model.rsplit("/", 1)[-1]
+    if short in prices:
+        return prices[short]
+    for key, value in prices.items():
+        if short.startswith(key):
+            return value
+    return None
 
 
 def _load_prices(path: Path | None) -> dict[str, dict[str, Any]]:

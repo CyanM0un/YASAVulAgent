@@ -1,799 +1,326 @@
+"""Streamlined grouped configuration for YASAVulAgent V2."""
+
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any, Mapping
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_BASE_URL = "https://api.deepseek.com"
+
+DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "deepseek-flash"
-DEFAULT_CWE_ARCHIVE_PATH = Path(".knowledge") / "cwe-top25-1435.xml.zip"
-DEFAULT_YASA_SOURCE_PATH = Path("tools") / "yasa-mcp"
-DEFAULT_YASA_BIN_PATH = Path("tools") / "yasa"
+DEFAULT_REQUEST_TIMEOUT = 180
+
+DEFAULT_AGENT_CONTEXT_TOKENS = 96_000
+DEFAULT_AGENT_COMPACTION_TRIGGER = 0.85
+DEFAULT_AGENT_COMPACTION_TARGET = 0.40
+DEFAULT_AGENT_TOOL_RESULT_TOKENS = 4_000
+DEFAULT_AGENT_MAX_CONCURRENCY = 4
+DEFAULT_AGENT_MAX_RETRIES = 3
+
+DEFAULT_STAGE_TIMEOUT = 1800
+DEFAULT_INIT_TIMEOUT = 900
+DEFAULT_DISCOVER_TIMEOUT = 900
+DEFAULT_AUDIT_TIMEOUT = 3600
+DEFAULT_VALIDATE_TIMEOUT = 1800
+DEFAULT_REPORT_TIMEOUT = 600
+
+DEFAULT_YASA_SOURCE_PATH = "tools/yasa-mcp"
+DEFAULT_YASA_BIN_PATH = "tools/yasa"
 DEFAULT_YASA_INIT_TIMEOUT = 3600
 DEFAULT_YASA_STATUS_TIMEOUT = 120
 DEFAULT_YASA_MCP_TIMEOUT = 60
-DEFAULT_DOCUMENTS_TIMEOUT = 1800
-DEFAULT_DOCUMENTS_MODEL_TIMEOUT = 120
-DEFAULT_DOCUMENTS_FETCH_TIMEOUT = 30
-DEFAULT_DOCUMENTS_CHUNK_CHARS = 12000
-DEFAULT_DOCUMENTS_CONTEXT_CHARS = 60000
-DEFAULT_DOCUMENTS_SUMMARY_RESERVE = 240
-DEFAULT_HISTORY_TIMEOUT = 3600
-DEFAULT_HISTORY_DISCOVERY_TIMEOUT = 600
-DEFAULT_HISTORY_TASK_TIMEOUT = 600
-DEFAULT_HISTORY_MODEL_TIMEOUT = 60
-DEFAULT_HISTORY_SUMMARY_RESERVE = 120
-DEFAULT_HISTORY_MAX_AGENTS = 3
-DEFAULT_HISTORY_DIFF_CHARS = 24000
-DEFAULT_SCREEN_WAVE_TIMEOUT = 1200
-DEFAULT_SCREEN_WAVE_MODEL_CALLS = 96
-DEFAULT_SCREEN_TOOL_OUTPUT_CHARS = 12000
-DEFAULT_SCREEN_CONTEXT_CHARS = 40000
-DEFAULT_SCREEN_TASK_MAX_ROUNDS = 16
-DEFAULT_DISCOVER_RECURSION_LIMIT = 50
-DEFAULT_DISCOVER_TIMEOUT = 900
-DEFAULT_DISCOVER_MAX_TOTAL_TOKENS = 0
-DEFAULT_DISCOVER_CONTEXT_TOKENS = 10000
-DEFAULT_DISCOVER_REQUEST_TIMEOUT = 180
-DEFAULT_DISCOVER_SEARCH_MAX_FILE_BYTES = 2_097_152
-DEFAULT_DISCOVER_SEARCH_MAX_SCAN_FILES = 2000
-DEFAULT_DISCOVER_NOTES_MAX = 20
-DEFAULT_DISCOVER_NOTE_CHARS = 2000
-DEFAULT_SCREEN_WAVE_MAX_TASKS = 6
-DEFAULT_AUDIT_MODE = "combined"
-DEFAULT_AUDIT_TIMEOUT = 3600
-DEFAULT_AUDIT_VERIFY_RESERVE = 900
-DEFAULT_AUDIT_TRACE_WAVE_SIZE = 16
-DEFAULT_AUDIT_VERIFY_WAVE_LIMIT = 16
-DEFAULT_AUDIT_TRACE_TASK_TIMEOUT = 300
-DEFAULT_AUDIT_VERIFY_TASK_TIMEOUT = 180
-DEFAULT_AUDIT_RECURSION_LIMIT = 50
-DEFAULT_AUDIT_MAX_AGENTS = 4
-DEFAULT_AUDIT_PLAN_BATCH_SIZE = 100
-DEFAULT_AUDIT_MAX_TOTAL_TOKENS = 0
-DEFAULT_AUDIT_MAX_TOTAL_COST = 0.0
-DEFAULT_AUDIT_MODEL_CONCURRENCY = 4
-AUDIT_MODES = ("entries", "patches", "combined")
-VALIDATE_ENV_GATE_MODES = ("balanced", "strict", "permissive")
-DEFAULT_VALIDATE_ENV_MODEL = ""
-DEFAULT_VALIDATE_ENV_GATE_MODE = "balanced"
-DEFAULT_VALIDATE_ENV_MAX_PLAN_CALLS = 5
-DEFAULT_VALIDATE_ENV_MAX_DIAGNOSE_CALLS = 3
-DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS = 3
-DEFAULT_VALIDATE_ENV_MAX_PLAN_REVISIONS = 3
-DEFAULT_VALIDATE_ENV_MAX_GATE_REVISIONS = 2
-DEFAULT_VALIDATE_ENV_LLM_TIMEOUT = 300
-DEFAULT_VALIDATE_ENV_AGENT_MAX_ROUNDS = 24
-DEFAULT_VALIDATE_ENV_AGENT_MAX_CALLS = 24
-DEFAULT_VALIDATE_ENV_TOOL_OUTPUT_CHARS = 12000
-DEFAULT_VALIDATE_ENV_CONTEXT_CHARS = 50000
-DEFAULT_VALIDATE_ENV_MAX_CONTEXT_BYTES = 1_073_741_824
-DEFAULT_VALIDATE_ENV_MAX_CONTEXT_FILES = 20000
-DEFAULT_VALIDATE_ENV_RECURSION_LIMIT = 50
-DEFAULT_VALIDATE_ENV_BASE_IMAGE_ALLOWLIST = (
-    "python",
-    "node",
-    "golang",
-    "rust",
-    "openjdk",
-    "debian",
-    "ubuntu",
-    "alpine",
-)
-DEFAULT_VALIDATE_DOCKER_BIN = "docker"
-DEFAULT_VALIDATE_DOCKER_HOST = ""
-DEFAULT_VALIDATE_DOCKER_PULL = "never"
-DEFAULT_VALIDATE_DOCKER_PLATFORM = ""
-DEFAULT_VALIDATE_DOCKER_BUILD_TIMEOUT = 1800
-DEFAULT_VALIDATE_DOCKER_SMOKE_TIMEOUT = 120
-DEFAULT_VALIDATE_DOCKER_MEMORY = "2g"
-DEFAULT_VALIDATE_DOCKER_CPUS = 2.0
-DEFAULT_VALIDATE_DOCKER_PIDS = 256
-DEFAULT_VALIDATE_DOCKER_LOG_BYTES = 10_000_000
-DEFAULT_VALIDATE_MODEL = ""
-DEFAULT_VALIDATE_LLM_TIMEOUT = 300
-DEFAULT_VALIDATE_AGENT_MAX_ROUNDS = 32
-DEFAULT_VALIDATE_AGENT_MAX_CALLS = 64
-DEFAULT_VALIDATE_TOOL_OUTPUT_CHARS = 12000
-DEFAULT_VALIDATE_COMMAND_TIMEOUT = 600
-DEFAULT_VALIDATE_TOTAL_TIMEOUT = 1800
-DEFAULT_VALIDATE_MAX_TOTAL_TOKENS = 0
-DEFAULT_VALIDATE_MAX_TOTAL_COST = 0.0
-DEFAULT_VALIDATE_CANDIDATE_FALLBACK_LIMIT = 0
-DEFAULT_REPORT_MODEL = ""
+DEFAULT_CWE_ARCHIVE_PATH = ".knowledge/cwe-top25-1435.xml.zip"
+DEFAULT_COMMAND_TIMEOUT = 300
+
+DEFAULT_DOCKER_BIN = "docker"
+DEFAULT_DOCKER_MIRROR = ""
+DEFAULT_DOCKER_MEMORY = "2g"
+DEFAULT_DOCKER_CPUS = 2.0
 DEFAULT_REPORT_LANGUAGE = "en"
-DEFAULT_REPORT_LLM_TIMEOUT = 300
-DEFAULT_REPORT_TOTAL_TIMEOUT = 900
-DEFAULT_REPORT_MAX_TOTAL_TOKENS = 0
-DEFAULT_REPORT_MAX_TOTAL_COST = 0.0
-DEFAULT_REPORT_MAX_FINDINGS = 10
-DEFAULT_PLANNER_MODEL = ""
-DEFAULT_PLANNER_MAX_CALLS = 6
-DEFAULT_PLANNER_MAX_NEW_TASKS = 2
-DEFAULT_PLANNER_MAX_FILES = 8
-DEFAULT_PLANNER_MAX_CHARS = 40000
-DEFAULT_REVIEW_MODEL = ""
-DEFAULT_REVIEW_MAX_CALLS = 8
-DEFAULT_REVIEW_TIMEOUT = 300
-DEFAULT_REVIEW_STAGNATION_WAVES = 3
-DEFAULT_REVIEW_MAX_ROUNDS = 6
-DEFAULT_FEATURE_MAX_RESULTS = 200
-DEFAULT_FEATURE_MAX_TASKS = 32
-DEFAULT_FEATURE_QUERY_TIMEOUT = 30
-DEFAULT_FEATURE_MAX_REGEX_CHARS = 512
-DEFAULT_CONFIRM_MODEL = ""
-DEFAULT_CONFIRM_TIMEOUT = 600
-DEFAULT_CONFIRM_MAX_CALLS = 32
-DEFAULT_CONFIRM_MAX_TASKS = 10
-DEFAULT_CONFIRM_MAX_CANDIDATES = 8
-DEFAULT_CONFIRM_MAX_SAME_FILE = 4
-DEFAULT_AGENT_MAX_ROUNDS_PER_INVOCATION = 32
-DEFAULT_DOCUMENTS_MAX_MODEL_CALLS = 96
-DEFAULT_DOCUMENTS_DISCOVERY_MAX_MODEL_CALLS = 32
-DEFAULT_DOCUMENTS_SUMMARY_MAX_MODEL_CALLS = 16
-DEFAULT_HISTORY_MAX_MODEL_CALLS = 32
-DEFAULT_HISTORY_DISCOVERY_MAX_MODEL_CALLS = 32
-DEFAULT_HISTORY_SUMMARY_MAX_MODEL_CALLS = 16
-DEFAULT_PATCH_MAX_MODEL_CALLS = 24
-DEFAULT_AGENT_HARD_TASK_CAP = 128
-DEFAULT_AGENT_TOOL_RESULT_TOKENS = 2000
-DEFAULT_AGENT_KEEP_RECENT_RESULTS = 3
-DEFAULT_AGENT_CONTEXT_TOKENS = 96000
-DEFAULT_AGENT_COMPACTION_TRIGGER = 0.8
-DEFAULT_AGENT_TOKEN_SAFETY = 1.2
-DEFAULT_TOOLS_FS_READ_TIMEOUT = 10
-DEFAULT_TOOLS_FS_SEARCH_TIMEOUT = 30
-DEFAULT_TOOLS_GIT_TIMEOUT = 30
-DEFAULT_TOOLS_HTTP_TIMEOUT = 30
-DEFAULT_TOOLS_HTTP_MAX_BYTES = 2_000_000
-DEFAULT_DOCUMENTS_MAX_TEXT_BYTES = 2_000_000
-DEFAULT_DOCUMENTS_MAX_PDF_BYTES = 50_000_000
-DEFAULT_DOCUMENTS_MAX_PDF_PAGES = 300
-DEFAULT_DOCUMENTS_MAX_DOCX_BYTES = 20_000_000
-DEFAULT_DOCUMENTS_MAX_DOCX_BLOCKS = 5000
-DEFAULT_AGENT_CACHE_BYTES = 64_000_000
-DEFAULT_AGENT_MODEL_RETRIES = 3
-DEFAULT_AGENT_JSON_REPAIR_ATTEMPTS = 1
-DEFAULT_AGENT_TOOL_RETRIES = 1
-DEFAULT_DOCUMENTS_AGENT_CHUNK_TOKENS = 1500
-DEFAULT_DOCUMENTS_READ_MODE = "auto"
+
+AUDIT_MODES = ("combined", "discover", "history")
+DEFAULT_AUDIT_MODE = "combined"
 
 
-def resolve_project_path(path: str | Path) -> Path:
-    """Resolve a relative bundled-tool path from the new project root."""
-    candidate = Path(path).expanduser()
-    return candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
+@dataclass(frozen=True)
+class LlmSettings:
+    model: str = DEFAULT_MODEL
+    api_key: str = ""
+    base_url: str = DEFAULT_BASE_URL
+    request_timeout: int = DEFAULT_REQUEST_TIMEOUT
+
+
+@dataclass(frozen=True)
+class AgentSettings:
+    context_tokens: int = DEFAULT_AGENT_CONTEXT_TOKENS
+    compaction_trigger: float = DEFAULT_AGENT_COMPACTION_TRIGGER
+    compaction_target: float = DEFAULT_AGENT_COMPACTION_TARGET
+    tool_result_tokens: int = DEFAULT_AGENT_TOOL_RESULT_TOKENS
+    max_concurrency: int = DEFAULT_AGENT_MAX_CONCURRENCY
+    max_retries: int = DEFAULT_AGENT_MAX_RETRIES
+
+
+@dataclass(frozen=True)
+class BudgetSettings:
+    max_total_tokens: int = 0
+    max_total_cost: float = 0.0
+    stage_timeout: int = DEFAULT_STAGE_TIMEOUT
+    init_timeout: int = DEFAULT_INIT_TIMEOUT
+    discover_timeout: int = DEFAULT_DISCOVER_TIMEOUT
+    audit_timeout: int = DEFAULT_AUDIT_TIMEOUT
+    validate_timeout: int = DEFAULT_VALIDATE_TIMEOUT
+    report_timeout: int = DEFAULT_REPORT_TIMEOUT
+    price_table: str = ""
+
+
+@dataclass(frozen=True)
+class InfraSettings:
+    yasa_source_path: str = DEFAULT_YASA_SOURCE_PATH
+    yasa_bin_path: str = DEFAULT_YASA_BIN_PATH
+    cwe_archive_path: str = DEFAULT_CWE_ARCHIVE_PATH
+    command_timeout: int = DEFAULT_COMMAND_TIMEOUT
+
+
+@dataclass(frozen=True)
+class DockerSettings:
+    docker_bin: str = DEFAULT_DOCKER_BIN
+    docker_mirror: str = DEFAULT_DOCKER_MIRROR
+    docker_memory: str = DEFAULT_DOCKER_MEMORY
+    docker_cpus: float = DEFAULT_DOCKER_CPUS
 
 
 @dataclass(frozen=True)
 class Settings:
-    """Runtime settings for the migrated workflow stages."""
-
-    api_key: str | None
-    base_url: str
-    model: str
-    cwe_archive_path: Path = DEFAULT_CWE_ARCHIVE_PATH
-    yasa_source_path: Path = DEFAULT_YASA_SOURCE_PATH
-    yasa_bin_path: Path = DEFAULT_YASA_BIN_PATH
-    yasa_init_timeout: int = DEFAULT_YASA_INIT_TIMEOUT
-    yasa_status_timeout: int = DEFAULT_YASA_STATUS_TIMEOUT
-    yasa_mcp_timeout: int = DEFAULT_YASA_MCP_TIMEOUT
-    documents_timeout: int = DEFAULT_DOCUMENTS_TIMEOUT
-    documents_model_timeout: int = DEFAULT_DOCUMENTS_MODEL_TIMEOUT
-    documents_fetch_timeout: int = DEFAULT_DOCUMENTS_FETCH_TIMEOUT
-    documents_chunk_chars: int = DEFAULT_DOCUMENTS_CHUNK_CHARS
-    documents_context_chars: int = DEFAULT_DOCUMENTS_CONTEXT_CHARS
-    documents_summary_reserve: int = DEFAULT_DOCUMENTS_SUMMARY_RESERVE
-    history_timeout: int = DEFAULT_HISTORY_TIMEOUT
-    history_discovery_timeout: int = DEFAULT_HISTORY_DISCOVERY_TIMEOUT
-    history_task_timeout: int = DEFAULT_HISTORY_TASK_TIMEOUT
-    history_model_timeout: int = DEFAULT_HISTORY_MODEL_TIMEOUT
-    history_summary_reserve: int = DEFAULT_HISTORY_SUMMARY_RESERVE
-    history_max_agents: int = DEFAULT_HISTORY_MAX_AGENTS
-    history_diff_chars: int = DEFAULT_HISTORY_DIFF_CHARS
-    screen_wave_timeout: int = DEFAULT_SCREEN_WAVE_TIMEOUT
-    screen_wave_model_calls: int = DEFAULT_SCREEN_WAVE_MODEL_CALLS
-    screen_tool_output_chars: int = DEFAULT_SCREEN_TOOL_OUTPUT_CHARS
-    screen_context_chars: int = DEFAULT_SCREEN_CONTEXT_CHARS
-    discover_context_tokens: int = DEFAULT_DISCOVER_CONTEXT_TOKENS
-    discover_request_timeout: int = DEFAULT_DISCOVER_REQUEST_TIMEOUT
-    discover_search_max_file_bytes: int = DEFAULT_DISCOVER_SEARCH_MAX_FILE_BYTES
-    discover_search_max_scan_files: int = DEFAULT_DISCOVER_SEARCH_MAX_SCAN_FILES
-    discover_notes_max: int = DEFAULT_DISCOVER_NOTES_MAX
-    discover_note_chars: int = DEFAULT_DISCOVER_NOTE_CHARS
-    screen_wave_max_tasks: int = DEFAULT_SCREEN_WAVE_MAX_TASKS
-    screen_task_max_rounds: int = DEFAULT_SCREEN_TASK_MAX_ROUNDS
-    discover_recursion_limit: int = DEFAULT_DISCOVER_RECURSION_LIMIT
-    discover_timeout: int = DEFAULT_DISCOVER_TIMEOUT
-    discover_max_total_tokens: int = DEFAULT_DISCOVER_MAX_TOTAL_TOKENS
-    audit_mode: str = DEFAULT_AUDIT_MODE
-    audit_timeout: int = DEFAULT_AUDIT_TIMEOUT
-    audit_verify_reserve: int = DEFAULT_AUDIT_VERIFY_RESERVE
-    audit_trace_wave_size: int = DEFAULT_AUDIT_TRACE_WAVE_SIZE
-    audit_verify_wave_limit: int = DEFAULT_AUDIT_VERIFY_WAVE_LIMIT
-    audit_trace_task_timeout: int = DEFAULT_AUDIT_TRACE_TASK_TIMEOUT
-    audit_verify_task_timeout: int = DEFAULT_AUDIT_VERIFY_TASK_TIMEOUT
-    audit_recursion_limit: int = DEFAULT_AUDIT_RECURSION_LIMIT
-    audit_max_agents: int = DEFAULT_AUDIT_MAX_AGENTS
-    audit_plan_batch_size: int = DEFAULT_AUDIT_PLAN_BATCH_SIZE
-    audit_max_total_tokens: int = DEFAULT_AUDIT_MAX_TOTAL_TOKENS
-    audit_max_total_cost: float = DEFAULT_AUDIT_MAX_TOTAL_COST
-    audit_model_concurrency: int = DEFAULT_AUDIT_MODEL_CONCURRENCY
-    validate_env_model: str = DEFAULT_VALIDATE_ENV_MODEL
-    validate_env_gate_mode: str = DEFAULT_VALIDATE_ENV_GATE_MODE
-    validate_env_max_plan_calls: int = DEFAULT_VALIDATE_ENV_MAX_PLAN_CALLS
-    validate_env_max_diagnose_calls: int = DEFAULT_VALIDATE_ENV_MAX_DIAGNOSE_CALLS
-    validate_env_max_build_attempts: int = DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS
-    validate_env_max_plan_revisions: int = DEFAULT_VALIDATE_ENV_MAX_PLAN_REVISIONS
-    validate_env_max_gate_revisions: int = DEFAULT_VALIDATE_ENV_MAX_GATE_REVISIONS
-    validate_env_llm_timeout: int = DEFAULT_VALIDATE_ENV_LLM_TIMEOUT
-    validate_env_agent_max_rounds: int = DEFAULT_VALIDATE_ENV_AGENT_MAX_ROUNDS
-    validate_env_agent_max_calls: int = DEFAULT_VALIDATE_ENV_AGENT_MAX_CALLS
-    validate_env_tool_output_chars: int = DEFAULT_VALIDATE_ENV_TOOL_OUTPUT_CHARS
-    validate_env_context_chars: int = DEFAULT_VALIDATE_ENV_CONTEXT_CHARS
-    validate_env_max_context_bytes: int = DEFAULT_VALIDATE_ENV_MAX_CONTEXT_BYTES
-    validate_env_max_context_files: int = DEFAULT_VALIDATE_ENV_MAX_CONTEXT_FILES
-    validate_env_recursion_limit: int = DEFAULT_VALIDATE_ENV_RECURSION_LIMIT
-    validate_env_base_image_allowlist: tuple[str, ...] = DEFAULT_VALIDATE_ENV_BASE_IMAGE_ALLOWLIST
-    validate_docker_bin: str = DEFAULT_VALIDATE_DOCKER_BIN
-    validate_docker_host: str = DEFAULT_VALIDATE_DOCKER_HOST
-    validate_docker_pull: str = DEFAULT_VALIDATE_DOCKER_PULL
-    validate_docker_platform: str = DEFAULT_VALIDATE_DOCKER_PLATFORM
-    validate_docker_build_timeout: int = DEFAULT_VALIDATE_DOCKER_BUILD_TIMEOUT
-    validate_docker_smoke_timeout: int = DEFAULT_VALIDATE_DOCKER_SMOKE_TIMEOUT
-    validate_docker_memory: str = DEFAULT_VALIDATE_DOCKER_MEMORY
-    validate_docker_cpus: float = DEFAULT_VALIDATE_DOCKER_CPUS
-    validate_docker_pids: int = DEFAULT_VALIDATE_DOCKER_PIDS
-    validate_docker_log_bytes: int = DEFAULT_VALIDATE_DOCKER_LOG_BYTES
-    validate_model: str = DEFAULT_VALIDATE_MODEL
-    validate_llm_timeout: int = DEFAULT_VALIDATE_LLM_TIMEOUT
-    validate_agent_max_rounds: int = DEFAULT_VALIDATE_AGENT_MAX_ROUNDS
-    validate_agent_max_calls: int = DEFAULT_VALIDATE_AGENT_MAX_CALLS
-    validate_tool_output_chars: int = DEFAULT_VALIDATE_TOOL_OUTPUT_CHARS
-    validate_command_timeout: int = DEFAULT_VALIDATE_COMMAND_TIMEOUT
-    validate_total_timeout: int = DEFAULT_VALIDATE_TOTAL_TIMEOUT
-    validate_max_total_tokens: int = DEFAULT_VALIDATE_MAX_TOTAL_TOKENS
-    validate_max_total_cost: float = DEFAULT_VALIDATE_MAX_TOTAL_COST
-    validate_candidate_fallback_limit: int = DEFAULT_VALIDATE_CANDIDATE_FALLBACK_LIMIT
-    report_model: str = DEFAULT_REPORT_MODEL
+    llm: LlmSettings = field(default_factory=LlmSettings)
+    agent: AgentSettings = field(default_factory=AgentSettings)
+    budget: BudgetSettings = field(default_factory=BudgetSettings)
+    infra: InfraSettings = field(default_factory=InfraSettings)
+    docker: DockerSettings = field(default_factory=DockerSettings)
     report_language: str = DEFAULT_REPORT_LANGUAGE
-    report_llm_timeout: int = DEFAULT_REPORT_LLM_TIMEOUT
-    report_total_timeout: int = DEFAULT_REPORT_TOTAL_TIMEOUT
-    report_max_total_tokens: int = DEFAULT_REPORT_MAX_TOTAL_TOKENS
-    report_max_total_cost: float = DEFAULT_REPORT_MAX_TOTAL_COST
-    report_max_findings: int = DEFAULT_REPORT_MAX_FINDINGS
-    planner_model: str = DEFAULT_PLANNER_MODEL
-    planner_max_calls: int = DEFAULT_PLANNER_MAX_CALLS
-    planner_max_new_tasks: int = DEFAULT_PLANNER_MAX_NEW_TASKS
-    planner_max_files: int = DEFAULT_PLANNER_MAX_FILES
-    planner_max_chars: int = DEFAULT_PLANNER_MAX_CHARS
-    review_model: str = DEFAULT_REVIEW_MODEL
-    review_max_calls: int = DEFAULT_REVIEW_MAX_CALLS
-    review_timeout: int = DEFAULT_REVIEW_TIMEOUT
-    review_stagnation_waves: int = DEFAULT_REVIEW_STAGNATION_WAVES
-    review_max_rounds: int = DEFAULT_REVIEW_MAX_ROUNDS
-    feature_max_results: int = DEFAULT_FEATURE_MAX_RESULTS
-    feature_max_tasks: int = DEFAULT_FEATURE_MAX_TASKS
-    feature_query_timeout: int = DEFAULT_FEATURE_QUERY_TIMEOUT
-    feature_max_regex_chars: int = DEFAULT_FEATURE_MAX_REGEX_CHARS
-    confirm_model: str = DEFAULT_CONFIRM_MODEL
-    confirm_timeout: int = DEFAULT_CONFIRM_TIMEOUT
-    confirm_max_calls: int = DEFAULT_CONFIRM_MAX_CALLS
-    confirm_max_tasks: int = DEFAULT_CONFIRM_MAX_TASKS
-    confirm_max_candidates: int = DEFAULT_CONFIRM_MAX_CANDIDATES
-    confirm_max_same_file: int = DEFAULT_CONFIRM_MAX_SAME_FILE
-    agent_max_rounds_per_invocation: int = DEFAULT_AGENT_MAX_ROUNDS_PER_INVOCATION
-    documents_max_model_calls: int = DEFAULT_DOCUMENTS_MAX_MODEL_CALLS
-    documents_discovery_max_model_calls: int = DEFAULT_DOCUMENTS_DISCOVERY_MAX_MODEL_CALLS
-    documents_summary_max_model_calls: int = DEFAULT_DOCUMENTS_SUMMARY_MAX_MODEL_CALLS
-    history_max_model_calls: int = DEFAULT_HISTORY_MAX_MODEL_CALLS
-    history_discovery_max_model_calls: int = DEFAULT_HISTORY_DISCOVERY_MAX_MODEL_CALLS
-    history_summary_max_model_calls: int = DEFAULT_HISTORY_SUMMARY_MAX_MODEL_CALLS
-    patch_max_model_calls: int = DEFAULT_PATCH_MAX_MODEL_CALLS
-    agent_hard_task_cap: int = DEFAULT_AGENT_HARD_TASK_CAP
-    agent_tool_result_tokens: int = DEFAULT_AGENT_TOOL_RESULT_TOKENS
-    agent_keep_recent_results: int = DEFAULT_AGENT_KEEP_RECENT_RESULTS
-    agent_context_tokens: int = DEFAULT_AGENT_CONTEXT_TOKENS
-    agent_compaction_trigger: float = DEFAULT_AGENT_COMPACTION_TRIGGER
-    agent_token_safety: float = DEFAULT_AGENT_TOKEN_SAFETY
-    tools_fs_read_timeout: int = DEFAULT_TOOLS_FS_READ_TIMEOUT
-    tools_fs_search_timeout: int = DEFAULT_TOOLS_FS_SEARCH_TIMEOUT
-    tools_git_timeout: int = DEFAULT_TOOLS_GIT_TIMEOUT
-    tools_http_timeout: int = DEFAULT_TOOLS_HTTP_TIMEOUT
-    tools_http_max_bytes: int = DEFAULT_TOOLS_HTTP_MAX_BYTES
-    documents_max_text_bytes: int = DEFAULT_DOCUMENTS_MAX_TEXT_BYTES
-    documents_max_pdf_bytes: int = DEFAULT_DOCUMENTS_MAX_PDF_BYTES
-    documents_max_pdf_pages: int = DEFAULT_DOCUMENTS_MAX_PDF_PAGES
-    documents_max_docx_bytes: int = DEFAULT_DOCUMENTS_MAX_DOCX_BYTES
-    documents_max_docx_blocks: int = DEFAULT_DOCUMENTS_MAX_DOCX_BLOCKS
-    agent_cache_bytes: int = DEFAULT_AGENT_CACHE_BYTES
-    agent_model_retries: int = DEFAULT_AGENT_MODEL_RETRIES
-    agent_json_repair_attempts: int = DEFAULT_AGENT_JSON_REPAIR_ATTEMPTS
-    agent_tool_retries: int = DEFAULT_AGENT_TOOL_RETRIES
-    documents_agent_chunk_tokens: int = DEFAULT_DOCUMENTS_AGENT_CHUNK_TOKENS
-    documents_read_mode: str = DEFAULT_DOCUMENTS_READ_MODE
-    usage_price_table: Path | None = None
+    audit_mode: str = DEFAULT_AUDIT_MODE
 
-    def safe_dict(self) -> dict[str, object]:
-        """Return configuration metadata without exposing the API key."""
-        result: dict[str, object] = {"api_key_configured": bool(self.api_key)}
-        for item in fields(self):
-            if item.name == "api_key":
-                continue
-            value = getattr(self, item.name)
-            if isinstance(value, Path):
-                result[item.name] = str(value)
-            elif value is None and item.name == "usage_price_table":
-                result[item.name] = ""
-            elif isinstance(value, tuple):
-                result[item.name] = list(value)
-            else:
-                result[item.name] = value
-        return result
+    # Convenience flat accessors for shared helpers (model.py, yasa, cwe, etc.)
+    @property
+    def api_key(self) -> str:
+        return self.llm.api_key
+
+    @property
+    def base_url(self) -> str:
+        return self.llm.base_url
+
+    @property
+    def model(self) -> str:
+        return self.llm.model
+
+    @property
+    def request_timeout(self) -> int:
+        return self.llm.request_timeout
+
+    @property
+    def yasa_source_path(self) -> str:
+        return self.infra.yasa_source_path
+
+    @property
+    def yasa_bin_path(self) -> str:
+        return self.infra.yasa_bin_path
+
+    @property
+    def cwe_archive_path(self) -> str:
+        return self.infra.cwe_archive_path
+
+    @property
+    def usage_price_table(self) -> Path | None:
+        raw = self.budget.price_table.strip()
+        return resolve_project_path(raw) if raw else None
+
+    def stage_timeout_for(self, stage: str) -> int:
+        table = {
+            "init": self.budget.init_timeout,
+            "discover": self.budget.discover_timeout,
+            "audit": self.budget.audit_timeout,
+            "validate": self.budget.validate_timeout,
+            "report": self.budget.report_timeout,
+        }
+        return max(1, int(table.get(stage, self.budget.stage_timeout)))
+
+    def safe_dict(self) -> dict[str, Any]:
+        """Serialize non-secret configuration for run.json."""
+        data = asdict(self)
+        data["llm"].pop("api_key", None)
+        # Keep top-level keys read by deterministic init checks (cwe/yasa)
+        data["cwe_archive_path"] = self.infra.cwe_archive_path
+        data["yasa_source_path"] = self.infra.yasa_source_path
+        data["yasa_bin_path"] = self.infra.yasa_bin_path
+        data["model"] = self.llm.model
+        data["base_url"] = self.llm.base_url
+        return data
 
 
-def _read_env_file(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
+def resolve_project_path(value: str | Path) -> Path:
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        return path
+    return PROJECT_ROOT / path
 
+
+def parse_dotenv(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
+    if not path.is_file():
+        return values
     for raw_line in path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+        if not line or line.startswith("#"):
             continue
-        key, value = line.split("=", 1)
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if "=" not in line:
+            continue
+        key, raw_value = line.split("=", 1)
         key = key.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-            value = value[1:-1]
-        values[key] = value
+        val = raw_value.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in {"'", '"'}:
+            val = val[1:-1]
+        if key:
+            values[key] = val
     return values
 
 
-def load_settings(env_file: Path | None = None) -> Settings:
-    """Load environment variables, falling back to a local .env file."""
-    file_values = _read_env_file(env_file or Path.cwd() / ".env")
+def _positive_int(env: Mapping[str, str], key: str, default: int) -> int:
+    raw = str(env.get(key, "")).strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{key} must be a positive integer") from exc
+    if value <= 0:
+        raise ValueError(f"{key} must be a positive integer")
+    return value
 
-    def value(name: str, default: str = "") -> str:
-        return os.environ.get(name, file_values.get(name, default))
 
-    def positive_int(name: str, default: int) -> int:
-        raw = value(name, str(default)).strip() or str(default)
-        parsed = int(raw)
-        if parsed <= 0:
-            raise ValueError(f"{name} must be greater than zero")
-        return parsed
+def _non_negative_int(env: Mapping[str, str], key: str, default: int) -> int:
+    raw = str(env.get(key, "")).strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{key} must be a non-negative integer") from exc
+    if value < 0:
+        raise ValueError(f"{key} must be a non-negative integer")
+    return value
 
-    def positive_float(name: str, default: float) -> float:
-        raw = value(name, str(default)).strip() or str(default)
-        parsed = float(raw)
-        if parsed <= 0:
-            raise ValueError(f"{name} must be greater than zero")
-        return parsed
 
-    def non_negative_int(name: str, default: int) -> int:
-        raw = value(name, str(default)).strip() or str(default)
-        parsed = int(raw)
-        if parsed < 0:
-            raise ValueError(f"{name} must be zero or greater")
-        return parsed
+def _positive_float(env: Mapping[str, str], key: str, default: float) -> float:
+    raw = str(env.get(key, "")).strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{key} must be a positive number") from exc
+    if value <= 0:
+        raise ValueError(f"{key} must be a positive number")
+    return value
 
-    def non_negative_float(name: str, default: float) -> float:
-        raw = value(name, str(default)).strip() or str(default)
-        parsed = float(raw)
-        if parsed < 0:
-            raise ValueError(f"{name} must be zero or greater")
-        return parsed
 
-    def read_mode(name: str, default: str) -> str:
-        raw = (value(name, default).strip().lower() or default)
-        if raw not in {"auto", "agent", "map"}:
-            raise ValueError(f"{name} must be one of auto, agent, map")
-        return raw
+def _non_negative_float(env: Mapping[str, str], key: str, default: float) -> float:
+    raw = str(env.get(key, "")).strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"{key} must be a non-negative number") from exc
+    if value < 0:
+        raise ValueError(f"{key} must be a non-negative number")
+    return value
 
-    def read_audit_mode() -> str:
-        raw = value("AUDIT_MODE", DEFAULT_AUDIT_MODE).strip().lower() or DEFAULT_AUDIT_MODE
-        if raw not in AUDIT_MODES:
-            raise ValueError(f"AUDIT_MODE must be one of {', '.join(AUDIT_MODES)}")
-        return raw
 
-    def choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
-        raw = (value(name, default).strip().lower() or default)
-        if raw not in allowed:
-            raise ValueError(f"{name} must be one of {', '.join(allowed)}")
-        return raw
+def load_settings(
+    env_file: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> Settings:
+    """Load V2 settings from .env and process environment (process env wins)."""
+    dotenv_path = env_file if env_file is not None else PROJECT_ROOT / ".env"
+    merged: dict[str, str] = parse_dotenv(dotenv_path)
+    merged.update(os.environ if environ is None else environ)
 
-    def csv_tuple(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
-        raw = value(name, ",".join(default)).strip()
-        items = tuple(item.strip() for item in raw.split(",") if item.strip())
-        return items or default
+    def get(key: str, default: str = "") -> str:
+        val = str(merged.get(key, "")).strip()
+        return val if val else default
 
-    api_key = value("LLM_API_KEY").strip() or None
-    screen_context_chars = positive_int(
-        "DISCOVER_SCREEN_CONTEXT_CHARS", DEFAULT_SCREEN_CONTEXT_CHARS
+    audit_mode = get("AUDIT_MODE", DEFAULT_AUDIT_MODE)
+    if audit_mode not in AUDIT_MODES:
+        raise ValueError(f"AUDIT_MODE must be one of {', '.join(AUDIT_MODES)}")
+
+    compaction_trigger = _positive_float(
+        merged, "AGENT_COMPACTION_TRIGGER", DEFAULT_AGENT_COMPACTION_TRIGGER
     )
-    discover_context_tokens = positive_int(
-        "DISCOVER_CONTEXT_TOKENS", max(1, screen_context_chars // 4)
+    if compaction_trigger > 0.98:
+        compaction_trigger = 0.98
+    compaction_target = _positive_float(
+        merged, "AGENT_COMPACTION_TARGET", DEFAULT_AGENT_COMPACTION_TARGET
     )
+    if compaction_target >= compaction_trigger:
+        compaction_target = max(0.2, compaction_trigger - 0.3)
+
+    context_tokens = _positive_int(merged, "AGENT_CONTEXT_TOKENS", DEFAULT_AGENT_CONTEXT_TOKENS)
+    # Guard against accidentally low legacy values that cause compaction thrashing
+    context_tokens = max(context_tokens, 32_000)
+
+    stage_timeout = _positive_int(merged, "STAGE_TIMEOUT", DEFAULT_STAGE_TIMEOUT)
+
     return Settings(
-        api_key=api_key,
-        base_url=value("LLM_BASE_URL", DEFAULT_BASE_URL).strip() or DEFAULT_BASE_URL,
-        model=value("LLM_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
-        cwe_archive_path=Path(
-            value("CWE_ARCHIVE_PATH", str(DEFAULT_CWE_ARCHIVE_PATH)).strip()
-            or str(DEFAULT_CWE_ARCHIVE_PATH)
-        ).expanduser(),
-        yasa_source_path=Path(
-            value("YASA_SOURCE_PATH", str(DEFAULT_YASA_SOURCE_PATH)).strip()
-            or str(DEFAULT_YASA_SOURCE_PATH)
-        ).expanduser(),
-        yasa_bin_path=Path(
-            value("YASA_BIN_PATH", str(DEFAULT_YASA_BIN_PATH)).strip()
-            or str(DEFAULT_YASA_BIN_PATH)
-        ).expanduser(),
-        yasa_init_timeout=positive_int("YASA_INIT_TIMEOUT", DEFAULT_YASA_INIT_TIMEOUT),
-        yasa_status_timeout=positive_int("YASA_STATUS_TIMEOUT", DEFAULT_YASA_STATUS_TIMEOUT),
-        yasa_mcp_timeout=positive_int("YASA_MCP_TIMEOUT", DEFAULT_YASA_MCP_TIMEOUT),
-        documents_timeout=positive_int("DOCUMENTS_TIMEOUT", DEFAULT_DOCUMENTS_TIMEOUT),
-        documents_model_timeout=positive_int(
-            "DOCUMENTS_MODEL_TIMEOUT", DEFAULT_DOCUMENTS_MODEL_TIMEOUT
-        ),
-        documents_fetch_timeout=positive_int(
-            "DOCUMENTS_FETCH_TIMEOUT", DEFAULT_DOCUMENTS_FETCH_TIMEOUT
-        ),
-        documents_chunk_chars=positive_int(
-            "DOCUMENTS_CHUNK_CHARS", DEFAULT_DOCUMENTS_CHUNK_CHARS
-        ),
-        documents_context_chars=positive_int(
-            "DOCUMENTS_CONTEXT_CHARS", DEFAULT_DOCUMENTS_CONTEXT_CHARS
-        ),
-        documents_summary_reserve=positive_int(
-            "DOCUMENTS_SUMMARY_RESERVE", DEFAULT_DOCUMENTS_SUMMARY_RESERVE
-        ),
-        history_timeout=positive_int("SECURITY_HISTORY_TIMEOUT", DEFAULT_HISTORY_TIMEOUT),
-        history_discovery_timeout=positive_int(
-            "SECURITY_HISTORY_DISCOVERY_TIMEOUT", DEFAULT_HISTORY_DISCOVERY_TIMEOUT
-        ),
-        history_task_timeout=positive_int(
-            "SECURITY_HISTORY_TASK_TIMEOUT", DEFAULT_HISTORY_TASK_TIMEOUT
-        ),
-        history_model_timeout=positive_int(
-            "SECURITY_HISTORY_MODEL_TIMEOUT", DEFAULT_HISTORY_MODEL_TIMEOUT
-        ),
-        history_summary_reserve=positive_int(
-            "SECURITY_HISTORY_SUMMARY_RESERVE", DEFAULT_HISTORY_SUMMARY_RESERVE
-        ),
-        history_max_agents=positive_int(
-            "SECURITY_HISTORY_MAX_AGENTS", DEFAULT_HISTORY_MAX_AGENTS
-        ),
-        history_diff_chars=positive_int(
-            "SECURITY_HISTORY_DIFF_CHARS", DEFAULT_HISTORY_DIFF_CHARS
-        ),
-        screen_wave_timeout=positive_int(
-            "DISCOVER_SCREEN_WAVE_TIMEOUT", DEFAULT_SCREEN_WAVE_TIMEOUT
-        ),
-        screen_wave_model_calls=positive_int(
-            "DISCOVER_SCREEN_WAVE_MODEL_CALLS", DEFAULT_SCREEN_WAVE_MODEL_CALLS
-        ),
-        screen_tool_output_chars=positive_int(
-            "DISCOVER_SCREEN_TOOL_OUTPUT_CHARS", DEFAULT_SCREEN_TOOL_OUTPUT_CHARS
-        ),
-        screen_context_chars=screen_context_chars,
-        discover_context_tokens=discover_context_tokens,
-        discover_request_timeout=positive_int(
-            "DISCOVER_REQUEST_TIMEOUT", DEFAULT_DISCOVER_REQUEST_TIMEOUT
-        ),
-        discover_search_max_file_bytes=positive_int(
-            "DISCOVER_SEARCH_MAX_FILE_BYTES", DEFAULT_DISCOVER_SEARCH_MAX_FILE_BYTES
-        ),
-        discover_search_max_scan_files=positive_int(
-            "DISCOVER_SEARCH_MAX_SCAN_FILES", DEFAULT_DISCOVER_SEARCH_MAX_SCAN_FILES
-        ),
-        discover_notes_max=positive_int("DISCOVER_NOTES_MAX", DEFAULT_DISCOVER_NOTES_MAX),
-        discover_note_chars=positive_int("DISCOVER_NOTE_CHARS", DEFAULT_DISCOVER_NOTE_CHARS),
-        screen_wave_max_tasks=positive_int(
-            "DISCOVER_SCREEN_WAVE_MAX_TASKS", DEFAULT_SCREEN_WAVE_MAX_TASKS
-        ),
-        screen_task_max_rounds=positive_int(
-            "DISCOVER_SCREEN_TASK_MAX_ROUNDS", DEFAULT_SCREEN_TASK_MAX_ROUNDS
-        ),
-        discover_recursion_limit=positive_int(
-            "DISCOVER_RECURSION_LIMIT", DEFAULT_DISCOVER_RECURSION_LIMIT
-        ),
-        discover_timeout=non_negative_int(
-            "DISCOVER_TIMEOUT", DEFAULT_DISCOVER_TIMEOUT
-        ),
-        discover_max_total_tokens=non_negative_int(
-            "DISCOVER_MAX_TOTAL_TOKENS", DEFAULT_DISCOVER_MAX_TOTAL_TOKENS
-        ),
-        audit_mode=read_audit_mode(),
-        audit_timeout=positive_int("AUDIT_TIMEOUT", DEFAULT_AUDIT_TIMEOUT),
-        audit_verify_reserve=non_negative_int(
-            "AUDIT_VERIFY_RESERVE", DEFAULT_AUDIT_VERIFY_RESERVE
-        ),
-        audit_trace_wave_size=non_negative_int(
-            "AUDIT_TRACE_WAVE_SIZE", DEFAULT_AUDIT_TRACE_WAVE_SIZE
-        ),
-        audit_verify_wave_limit=non_negative_int(
-            "AUDIT_VERIFY_WAVE_LIMIT", DEFAULT_AUDIT_VERIFY_WAVE_LIMIT
-        ),
-        audit_trace_task_timeout=non_negative_int(
-            "AUDIT_TRACE_TASK_TIMEOUT", DEFAULT_AUDIT_TRACE_TASK_TIMEOUT
-        ),
-        audit_verify_task_timeout=non_negative_int(
-            "AUDIT_VERIFY_TASK_TIMEOUT", DEFAULT_AUDIT_VERIFY_TASK_TIMEOUT
-        ),
-        audit_recursion_limit=positive_int(
-            "AUDIT_RECURSION_LIMIT", DEFAULT_AUDIT_RECURSION_LIMIT
-        ),
-        audit_max_agents=positive_int("AUDIT_MAX_AGENTS", DEFAULT_AUDIT_MAX_AGENTS),
-        audit_plan_batch_size=positive_int(
-            "AUDIT_PLAN_BATCH_SIZE", DEFAULT_AUDIT_PLAN_BATCH_SIZE
-        ),
-        audit_max_total_tokens=non_negative_int(
-            "AUDIT_MAX_TOTAL_TOKENS", DEFAULT_AUDIT_MAX_TOTAL_TOKENS
-        ),
-        audit_max_total_cost=non_negative_float(
-            "AUDIT_MAX_TOTAL_COST", DEFAULT_AUDIT_MAX_TOTAL_COST
-        ),
-        audit_model_concurrency=positive_int(
-            "AUDIT_MODEL_CONCURRENCY", DEFAULT_AUDIT_MODEL_CONCURRENCY
-        ),
-        planner_model=value("DISCOVER_PLANNER_MODEL").strip(),
-        planner_max_calls=positive_int(
-            "DISCOVER_PLANNER_MAX_CALLS", DEFAULT_PLANNER_MAX_CALLS
-        ),
-        planner_max_new_tasks=positive_int(
-            "DISCOVER_PLANNER_MAX_NEW_TASKS", DEFAULT_PLANNER_MAX_NEW_TASKS
-        ),
-        planner_max_files=positive_int(
-            "DISCOVER_PLANNER_MAX_FILES", DEFAULT_PLANNER_MAX_FILES
-        ),
-        planner_max_chars=positive_int(
-            "DISCOVER_PLANNER_MAX_CHARS", DEFAULT_PLANNER_MAX_CHARS
-        ),
-        review_model=value("DISCOVER_REVIEW_MODEL").strip(),
-        review_max_calls=positive_int(
-            "DISCOVER_REVIEW_MAX_CALLS", DEFAULT_REVIEW_MAX_CALLS
-        ),
-        review_timeout=positive_int(
-            "DISCOVER_REVIEW_TIMEOUT", DEFAULT_REVIEW_TIMEOUT
-        ),
-        review_stagnation_waves=positive_int(
-            "DISCOVER_REVIEW_STAGNATION_WAVES", DEFAULT_REVIEW_STAGNATION_WAVES
-        ),
-        review_max_rounds=non_negative_int(
-            "DISCOVER_REVIEW_MAX_ROUNDS", DEFAULT_REVIEW_MAX_ROUNDS
-        ),
-        feature_max_results=positive_int(
-            "DISCOVER_FEATURE_MAX_RESULTS", DEFAULT_FEATURE_MAX_RESULTS
-        ),
-        feature_max_tasks=positive_int(
-            "DISCOVER_FEATURE_MAX_TASKS", DEFAULT_FEATURE_MAX_TASKS
-        ),
-        feature_query_timeout=positive_int(
-            "DISCOVER_FEATURE_QUERY_TIMEOUT", DEFAULT_FEATURE_QUERY_TIMEOUT
-        ),
-        feature_max_regex_chars=positive_int(
-            "DISCOVER_FEATURE_MAX_REGEX_CHARS", DEFAULT_FEATURE_MAX_REGEX_CHARS
-        ),
-        confirm_model=value("DISCOVER_CONFIRM_MODEL").strip(),
-        confirm_timeout=positive_int(
-            "DISCOVER_CONFIRM_TIMEOUT", DEFAULT_CONFIRM_TIMEOUT
-        ),
-        confirm_max_calls=positive_int(
-            "DISCOVER_CONFIRM_MAX_CALLS", DEFAULT_CONFIRM_MAX_CALLS
-        ),
-        confirm_max_tasks=positive_int(
-            "DISCOVER_CONFIRM_MAX_TASKS", DEFAULT_CONFIRM_MAX_TASKS
-        ),
-        confirm_max_candidates=positive_int(
-            "DISCOVER_CONFIRM_MAX_CANDIDATES", DEFAULT_CONFIRM_MAX_CANDIDATES
-        ),
-        confirm_max_same_file=positive_int(
-            "DISCOVER_CONFIRM_MAX_SAME_FILE", DEFAULT_CONFIRM_MAX_SAME_FILE
-        ),
-        agent_max_rounds_per_invocation=positive_int(
-            "AGENT_MAX_ROUNDS_PER_CALL", DEFAULT_AGENT_MAX_ROUNDS_PER_INVOCATION
-        ),
-        documents_max_model_calls=positive_int(
-            "DOCUMENTS_MAX_MODEL_CALLS", DEFAULT_DOCUMENTS_MAX_MODEL_CALLS
-        ),
-        documents_discovery_max_model_calls=positive_int(
-            "DOCUMENTS_DISCOVERY_MAX_MODEL_CALLS", DEFAULT_DOCUMENTS_DISCOVERY_MAX_MODEL_CALLS
-        ),
-        documents_summary_max_model_calls=positive_int(
-            "DOCUMENTS_SUMMARY_MAX_MODEL_CALLS", DEFAULT_DOCUMENTS_SUMMARY_MAX_MODEL_CALLS
-        ),
-        history_max_model_calls=positive_int(
-            "SECURITY_HISTORY_MAX_MODEL_CALLS", DEFAULT_HISTORY_MAX_MODEL_CALLS
-        ),
-        history_discovery_max_model_calls=positive_int(
-            "SECURITY_HISTORY_DISCOVERY_MAX_MODEL_CALLS",
-            DEFAULT_HISTORY_DISCOVERY_MAX_MODEL_CALLS,
-        ),
-        history_summary_max_model_calls=positive_int(
-            "SECURITY_HISTORY_SUMMARY_MAX_MODEL_CALLS", DEFAULT_HISTORY_SUMMARY_MAX_MODEL_CALLS
-        ),
-        patch_max_model_calls=positive_int(
-            "SECURITY_HISTORY_PATCH_MAX_MODEL_CALLS", DEFAULT_PATCH_MAX_MODEL_CALLS
-        ),
-        agent_hard_task_cap=positive_int("AGENT_HARD_TASK_CAP", DEFAULT_AGENT_HARD_TASK_CAP),
-        agent_tool_result_tokens=positive_int(
-            "AGENT_TOOL_RESULT_TOKENS", DEFAULT_AGENT_TOOL_RESULT_TOKENS
-        ),
-        agent_keep_recent_results=positive_int(
-            "AGENT_KEEP_RECENT_RESULTS", DEFAULT_AGENT_KEEP_RECENT_RESULTS
-        ),
-        agent_context_tokens=positive_int("AGENT_CONTEXT_TOKENS", DEFAULT_AGENT_CONTEXT_TOKENS),
-        agent_compaction_trigger=positive_float(
-            "AGENT_COMPACTION_TRIGGER", DEFAULT_AGENT_COMPACTION_TRIGGER
-        ),
-        agent_token_safety=positive_float("AGENT_TOKEN_SAFETY", DEFAULT_AGENT_TOKEN_SAFETY),
-        tools_fs_read_timeout=positive_int(
-            "TOOLS_FS_READ_TIMEOUT", DEFAULT_TOOLS_FS_READ_TIMEOUT
-        ),
-        tools_fs_search_timeout=positive_int(
-            "TOOLS_FS_SEARCH_TIMEOUT", DEFAULT_TOOLS_FS_SEARCH_TIMEOUT
-        ),
-        tools_git_timeout=positive_int("TOOLS_GIT_TIMEOUT", DEFAULT_TOOLS_GIT_TIMEOUT),
-        tools_http_timeout=positive_int("TOOLS_HTTP_TIMEOUT", DEFAULT_TOOLS_HTTP_TIMEOUT),
-        tools_http_max_bytes=positive_int(
-            "TOOLS_HTTP_MAX_BYTES", DEFAULT_TOOLS_HTTP_MAX_BYTES
-        ),
-        documents_max_text_bytes=positive_int(
-            "DOCUMENTS_MAX_TEXT_BYTES", DEFAULT_DOCUMENTS_MAX_TEXT_BYTES
-        ),
-        documents_max_pdf_bytes=positive_int(
-            "DOCUMENTS_MAX_PDF_BYTES", DEFAULT_DOCUMENTS_MAX_PDF_BYTES
-        ),
-        documents_max_pdf_pages=positive_int(
-            "DOCUMENTS_MAX_PDF_PAGES", DEFAULT_DOCUMENTS_MAX_PDF_PAGES
-        ),
-        documents_max_docx_bytes=positive_int(
-            "DOCUMENTS_MAX_DOCX_BYTES", DEFAULT_DOCUMENTS_MAX_DOCX_BYTES
-        ),
-        documents_max_docx_blocks=positive_int(
-            "DOCUMENTS_MAX_DOCX_BLOCKS", DEFAULT_DOCUMENTS_MAX_DOCX_BLOCKS
-        ),
-        agent_cache_bytes=positive_int("AGENT_CACHE_BYTES", DEFAULT_AGENT_CACHE_BYTES),
-        agent_model_retries=positive_int("AGENT_MODEL_RETRIES", DEFAULT_AGENT_MODEL_RETRIES),
-        agent_json_repair_attempts=positive_int(
-            "AGENT_JSON_REPAIR_ATTEMPTS", DEFAULT_AGENT_JSON_REPAIR_ATTEMPTS
-        ),
-        agent_tool_retries=positive_int("AGENT_TOOL_RETRIES", DEFAULT_AGENT_TOOL_RETRIES),
-        documents_agent_chunk_tokens=positive_int(
-            "DOCUMENTS_AGENT_CHUNK_TOKENS", DEFAULT_DOCUMENTS_AGENT_CHUNK_TOKENS
-        ),
-        documents_read_mode=read_mode("DOCUMENTS_READ_MODE", DEFAULT_DOCUMENTS_READ_MODE),
-        validate_env_model=value("VALIDATE_ENV_MODEL").strip(),
-        validate_env_gate_mode=choice(
-            "VALIDATE_ENV_GATE_MODE",
-            DEFAULT_VALIDATE_ENV_GATE_MODE,
-            VALIDATE_ENV_GATE_MODES,
-        ),
-        validate_env_max_plan_calls=positive_int(
-            "VALIDATE_ENV_MAX_PLAN_CALLS", DEFAULT_VALIDATE_ENV_MAX_PLAN_CALLS
-        ),
-        validate_env_max_diagnose_calls=positive_int(
-            "VALIDATE_ENV_MAX_DIAGNOSE_CALLS", DEFAULT_VALIDATE_ENV_MAX_DIAGNOSE_CALLS
-        ),
-        validate_env_max_build_attempts=positive_int(
-            "VALIDATE_ENV_MAX_BUILD_ATTEMPTS", DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS
-        ),
-        validate_env_max_plan_revisions=positive_int(
-            "VALIDATE_ENV_MAX_PLAN_REVISIONS", DEFAULT_VALIDATE_ENV_MAX_PLAN_REVISIONS
-        ),
-        validate_env_max_gate_revisions=positive_int(
-            "VALIDATE_ENV_MAX_GATE_REVISIONS", DEFAULT_VALIDATE_ENV_MAX_GATE_REVISIONS
-        ),
-        validate_env_llm_timeout=positive_int(
-            "VALIDATE_ENV_LLM_TIMEOUT", DEFAULT_VALIDATE_ENV_LLM_TIMEOUT
-        ),
-        validate_env_agent_max_rounds=positive_int(
-            "VALIDATE_ENV_AGENT_MAX_ROUNDS", DEFAULT_VALIDATE_ENV_AGENT_MAX_ROUNDS
-        ),
-        validate_env_agent_max_calls=positive_int(
-            "VALIDATE_ENV_AGENT_MAX_CALLS", DEFAULT_VALIDATE_ENV_AGENT_MAX_CALLS
-        ),
-        validate_env_tool_output_chars=positive_int(
-            "VALIDATE_ENV_TOOL_OUTPUT_CHARS", DEFAULT_VALIDATE_ENV_TOOL_OUTPUT_CHARS
-        ),
-        validate_env_context_chars=positive_int(
-            "VALIDATE_ENV_CONTEXT_CHARS", DEFAULT_VALIDATE_ENV_CONTEXT_CHARS
-        ),
-        validate_env_max_context_bytes=positive_int(
-            "VALIDATE_ENV_MAX_CONTEXT_BYTES", DEFAULT_VALIDATE_ENV_MAX_CONTEXT_BYTES
-        ),
-        validate_env_max_context_files=positive_int(
-            "VALIDATE_ENV_MAX_CONTEXT_FILES", DEFAULT_VALIDATE_ENV_MAX_CONTEXT_FILES
-        ),
-        validate_env_recursion_limit=positive_int(
-            "VALIDATE_ENV_RECURSION_LIMIT", DEFAULT_VALIDATE_ENV_RECURSION_LIMIT
-        ),
-        validate_env_base_image_allowlist=csv_tuple(
-            "VALIDATE_ENV_BASE_IMAGE_ALLOWLIST",
-            DEFAULT_VALIDATE_ENV_BASE_IMAGE_ALLOWLIST,
-        ),
-        validate_docker_bin=value("VALIDATE_DOCKER_BIN", DEFAULT_VALIDATE_DOCKER_BIN).strip()
-        or DEFAULT_VALIDATE_DOCKER_BIN,
-        validate_docker_host=value("VALIDATE_DOCKER_HOST").strip(),
-        validate_docker_pull=choice(
-            "VALIDATE_DOCKER_PULL",
-            DEFAULT_VALIDATE_DOCKER_PULL,
-            ("always", "missing", "never"),
-        ),
-        validate_docker_platform=value("VALIDATE_DOCKER_PLATFORM").strip(),
-        validate_docker_build_timeout=positive_int(
-            "VALIDATE_DOCKER_BUILD_TIMEOUT", DEFAULT_VALIDATE_DOCKER_BUILD_TIMEOUT
-        ),
-        validate_docker_smoke_timeout=positive_int(
-            "VALIDATE_DOCKER_SMOKE_TIMEOUT", DEFAULT_VALIDATE_DOCKER_SMOKE_TIMEOUT
-        ),
-        validate_docker_memory=value(
-            "VALIDATE_DOCKER_MEMORY", DEFAULT_VALIDATE_DOCKER_MEMORY
-        ).strip()
-        or DEFAULT_VALIDATE_DOCKER_MEMORY,
-        validate_docker_cpus=positive_float(
-            "VALIDATE_DOCKER_CPUS", DEFAULT_VALIDATE_DOCKER_CPUS
-        ),
-        validate_docker_pids=positive_int(
-            "VALIDATE_DOCKER_PIDS", DEFAULT_VALIDATE_DOCKER_PIDS
-        ),
-        validate_docker_log_bytes=positive_int(
-            "VALIDATE_DOCKER_LOG_BYTES", DEFAULT_VALIDATE_DOCKER_LOG_BYTES
-        ),
-        validate_model=value("VALIDATE_MODEL").strip(),
-        validate_llm_timeout=positive_int(
-            "VALIDATE_LLM_TIMEOUT", DEFAULT_VALIDATE_LLM_TIMEOUT
-        ),
-        validate_agent_max_rounds=positive_int(
-            "VALIDATE_AGENT_MAX_ROUNDS", DEFAULT_VALIDATE_AGENT_MAX_ROUNDS
-        ),
-        validate_agent_max_calls=positive_int(
-            "VALIDATE_AGENT_MAX_CALLS", DEFAULT_VALIDATE_AGENT_MAX_CALLS
-        ),
-        validate_tool_output_chars=positive_int(
-            "VALIDATE_TOOL_OUTPUT_CHARS", DEFAULT_VALIDATE_TOOL_OUTPUT_CHARS
-        ),
-        validate_command_timeout=positive_int(
-            "VALIDATE_COMMAND_TIMEOUT", DEFAULT_VALIDATE_COMMAND_TIMEOUT
-        ),
-        validate_total_timeout=positive_int(
-            "VALIDATE_TOTAL_TIMEOUT", DEFAULT_VALIDATE_TOTAL_TIMEOUT
-        ),
-        validate_max_total_tokens=non_negative_int(
-            "VALIDATE_MAX_TOTAL_TOKENS", DEFAULT_VALIDATE_MAX_TOTAL_TOKENS
-        ),
-        validate_max_total_cost=non_negative_float(
-            "VALIDATE_MAX_TOTAL_COST", DEFAULT_VALIDATE_MAX_TOTAL_COST
-        ),
-        validate_candidate_fallback_limit=non_negative_int(
-            "VALIDATE_CANDIDATE_FALLBACK_LIMIT",
-            DEFAULT_VALIDATE_CANDIDATE_FALLBACK_LIMIT,
-        ),
-        report_model=value("REPORT_MODEL").strip(),
-        report_language=value("REPORT_LANGUAGE").strip() or DEFAULT_REPORT_LANGUAGE,
-        report_llm_timeout=positive_int(
-            "REPORT_LLM_TIMEOUT", DEFAULT_REPORT_LLM_TIMEOUT
-        ),
-        report_total_timeout=positive_int(
-            "REPORT_TOTAL_TIMEOUT", DEFAULT_REPORT_TOTAL_TIMEOUT
-        ),
-        report_max_total_tokens=non_negative_int(
-            "REPORT_MAX_TOTAL_TOKENS", DEFAULT_REPORT_MAX_TOTAL_TOKENS
-        ),
-        report_max_total_cost=non_negative_float(
-            "REPORT_MAX_TOTAL_COST", DEFAULT_REPORT_MAX_TOTAL_COST
-        ),
-        report_max_findings=positive_int(
-            "REPORT_MAX_FINDINGS", DEFAULT_REPORT_MAX_FINDINGS
-        ),
-        usage_price_table=(
-            Path(value("USAGE_PRICE_TABLE").strip()).expanduser()
-            if value("USAGE_PRICE_TABLE").strip()
-            else None
-        ),
+        llm=LlmSettings(
+            model=get("LLM_MODEL", DEFAULT_MODEL),
+            api_key=get("LLM_API_KEY", ""),
+            base_url=get("LLM_BASE_URL", DEFAULT_BASE_URL),
+            request_timeout=_positive_int(
+                merged, "LLM_REQUEST_TIMEOUT", DEFAULT_REQUEST_TIMEOUT
+            ),
+        ),
+        agent=AgentSettings(
+            context_tokens=context_tokens,
+            compaction_trigger=compaction_trigger,
+            compaction_target=compaction_target,
+            tool_result_tokens=_positive_int(
+                merged, "AGENT_TOOL_RESULT_TOKENS", DEFAULT_AGENT_TOOL_RESULT_TOKENS
+            ),
+            max_concurrency=_positive_int(
+                merged, "AGENT_MAX_CONCURRENCY", DEFAULT_AGENT_MAX_CONCURRENCY
+            ),
+            max_retries=_positive_int(
+                merged, "AGENT_MAX_RETRIES", DEFAULT_AGENT_MAX_RETRIES
+            ),
+        ),
+        budget=BudgetSettings(
+            max_total_tokens=_non_negative_int(merged, "AGENT_MAX_TOTAL_TOKENS", 0),
+            max_total_cost=_non_negative_float(merged, "AGENT_MAX_TOTAL_COST", 0.0),
+            stage_timeout=stage_timeout,
+            init_timeout=_positive_int(merged, "INIT_TIMEOUT", DEFAULT_INIT_TIMEOUT),
+            discover_timeout=_positive_int(merged, "DISCOVER_TIMEOUT", DEFAULT_DISCOVER_TIMEOUT),
+            audit_timeout=_positive_int(merged, "AUDIT_TIMEOUT", DEFAULT_AUDIT_TIMEOUT),
+            validate_timeout=_positive_int(merged, "VALIDATE_TIMEOUT", DEFAULT_VALIDATE_TIMEOUT),
+            report_timeout=_positive_int(merged, "REPORT_TIMEOUT", DEFAULT_REPORT_TIMEOUT),
+            price_table=get("USAGE_PRICE_TABLE", ""),
+        ),
+        infra=InfraSettings(
+            yasa_source_path=get("YASA_SOURCE_PATH", DEFAULT_YASA_SOURCE_PATH),
+            yasa_bin_path=get("YASA_BIN_PATH", DEFAULT_YASA_BIN_PATH),
+            cwe_archive_path=get("CWE_ARCHIVE_PATH", DEFAULT_CWE_ARCHIVE_PATH),
+            command_timeout=_positive_int(merged, "COMMAND_TIMEOUT", DEFAULT_COMMAND_TIMEOUT),
+        ),
+        docker=DockerSettings(
+            docker_bin=get("VALIDATE_DOCKER_BIN", DEFAULT_DOCKER_BIN),
+            docker_mirror=get("VALIDATE_DOCKER_MIRROR", DEFAULT_DOCKER_MIRROR),
+            docker_memory=get("VALIDATE_DOCKER_MEMORY", DEFAULT_DOCKER_MEMORY),
+            docker_cpus=_positive_float(merged, "VALIDATE_DOCKER_CPUS", DEFAULT_DOCKER_CPUS),
+        ),
+        report_language=get("REPORT_LANGUAGE", DEFAULT_REPORT_LANGUAGE),
+        audit_mode=audit_mode,
     )

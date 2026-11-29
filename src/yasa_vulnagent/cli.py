@@ -35,6 +35,11 @@ def _parser() -> argparse.ArgumentParser:
         choices=AUDIT_MODES,
         help="Audit input route; defaults to AUDIT_MODE.",
     )
+    run_parser.add_argument(
+        "--no-dashboard",
+        action="store_true",
+        help="Disable the live Rich terminal dashboard and stream plain logs.",
+    )
     discover_parser = commands.add_parser(
         "discover", help="Run or resume discover from an existing run record."
     )
@@ -97,14 +102,23 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from .dashboard import should_enable_dashboard
+
     args = _parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    use_dashboard = args.command == "run" and should_enable_dashboard(not bool(getattr(args, "no_dashboard", False)))
+    if not use_dashboard:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        )
     try:
         if args.command == "run":
-            state = run(args.repository, args.output_dir, args.audit_mode)
+            state = run(
+                args.repository,
+                args.output_dir,
+                args.audit_mode,
+                dashboard=not bool(args.no_dashboard),
+            )
         elif args.command == "discover":
             state = run_discover(args.run_file)
         elif args.command == "audit":
@@ -114,14 +128,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "validate":
             state = run_validate(
                 args.run_file,
-                finding_ids=args.findings,
-                environment_mode=args.environment,
+                findings=args.findings,
+                environment=args.environment,
                 rerun=args.rerun,
             )
         elif args.command == "report":
             state = run_report(
                 args.run_file,
-                finding_ids=args.findings,
+                findings=args.findings,
                 rerun=args.rerun,
             )
         else:
@@ -131,7 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     print(json.dumps(state, ensure_ascii=False, indent=2))
-    if args.command == "environment" and state.get("environment", {}).get("status") != "ready":
+    if args.command == "environment" and not state.get("environment", {}).get("ready"):
         return 1
     if args.command == "validate" and state.get("validation", {}).get("status") not in {
         "complete",

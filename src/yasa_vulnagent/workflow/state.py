@@ -46,6 +46,7 @@ class RunState(TypedDict, total=False):
     report: dict[str, Any]
     report_finding_ids: list[str]
     report_rerun: bool
+    usage: dict[str, Any]
     error: str
 
 
@@ -56,9 +57,7 @@ class RunContext:
     settings: Settings
     model: Any | None = None
     progress: Any | None = None
-    screen_runtime: Any | None = None
     usage: Any | None = None
-    trace_runtime: Any | None = None
-    audit_budget: Any | None = None
     yasa_mcp: Any | None = None
     docker: Any | None = None
+    skip_yasa_init: bool = False

@@ -169,11 +169,11 @@ class RunLogSession:
             handler.setLevel(level)
 
 
-def start_run_logging(run_file: Path) -> RunLogSession:
+def start_run_logging(run_file: Path, *, console_output: bool = True) -> RunLogSession:
     """Attach terminal and ``run.log`` logging for one workflow invocation."""
     root_logger = logging.getLogger()
     console_handler: logging.Handler | None = None
-    if not root_logger.handlers:
+    if console_output and not root_logger.handlers:
         console_handler = logging.StreamHandler()
         console_handler.setLevel(logging.INFO)
         console_handler.setFormatter(

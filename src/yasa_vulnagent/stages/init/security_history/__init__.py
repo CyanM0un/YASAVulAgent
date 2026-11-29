@@ -1,1 +1,0 @@
-"""Security-history initialization node."""
