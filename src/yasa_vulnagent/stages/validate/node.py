@@ -944,6 +944,14 @@ def run_validate(
         session.close()
 
 
+def _image_id_matches(live_id: str | None, expected_id: str | None) -> bool:
+    live = str(live_id or "").strip().lower().removeprefix("sha256:")
+    exp = str(expected_id or "").strip().lower().removeprefix("sha256:")
+    if not live or not exp:
+        return False
+    return live == exp or live.startswith(exp) or exp.startswith(live)
+
+
 def run_cleanup(
     run_file: Path | None = None,
     *,
@@ -954,6 +962,17 @@ def run_cleanup(
     """Safely inspect or remove Docker validation images created by YASAVulAgent."""
     if run_file is None and not all_managed:
         raise ValueError("specify either --run-file <run.json> or --all")
+
+    resolved_run: Path | None = None
+    state: RunState | None = None
+    run_id = ""
+    if run_file is not None:
+        resolved_run = run_file.expanduser().resolve()
+        state = load_state(resolved_run)
+        run_id = str(state.get("run_id") or "").strip()
+        if not run_id:
+            raise ValueError(f"run file is missing a non-empty run_id: {resolved_run}")
+
     settings = load_settings()
     docker = docker_override or DockerRuntime(
         docker_bin=settings.docker.docker_bin,
@@ -974,13 +993,8 @@ def run_cleanup(
 
     candidates: list[dict[str, Any]] = []
     seen_refs: set[str] = set()
-    resolved_run: Path | None = None
-    state: RunState | None = None
 
-    if run_file is not None:
-        resolved_run = run_file.expanduser().resolve()
-        state = load_state(resolved_run)
-        run_id = str(state.get("run_id") or "")
+    if run_file is not None and state is not None:
         for item in docker.list_managed_images(run_id=run_id):
             ref = str(item.get("ref") or "")
             if ref and ref not in seen_refs:
@@ -988,9 +1002,10 @@ def run_cleanup(
                 candidates.append(item)
         env = state.get("environment") or {}
         env_tag = str(env.get("image_tag") or "").strip()
-        if env_tag and env_tag not in seen_refs:
+        stored_id = str(env.get("image_id") or "").strip()
+        if env_tag and stored_id and env_tag not in seen_refs:
             live_id = docker.inspect_image_id(env_tag)
-            if live_id:
+            if live_id and _image_id_matches(live_id, stored_id):
                 info = docker.inspect_image_info(env_tag) if hasattr(docker, "inspect_image_info") else {}
                 seen_refs.add(env_tag)
                 candidates.append(
@@ -1020,7 +1035,19 @@ def run_cleanup(
     removed: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
     for item in candidates:
-        res = docker.remove_image(str(item["ref"]))
+        ref = str(item["ref"])
+        expected_id = str(item.get("image_id") or "").strip()
+        if expected_id and ":" in ref and not ref.startswith("sha256:"):
+            live_id = docker.inspect_image_id(ref)
+            if not _image_id_matches(live_id, expected_id):
+                failed.append(
+                    {
+                        **item,
+                        "error": f"image_id mismatch before removal (expected={expected_id}, live={live_id})",
+                    }
+                )
+                continue
+        res = docker.remove_image(ref)
         if res.get("ok"):
             removed.append(item)
         else:

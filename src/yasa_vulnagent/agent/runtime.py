@@ -569,7 +569,7 @@ async def _handle_exhaustion(
 
     terminal_tools = [t for t in tools if getattr(t, "name", "") in stop_tools]
     allow_terminal_grace = (
-        reason in {"round_limit", "model_call_limit", "tool_round_limit"}
+        reason in {"round_limit", "step_budget", "model_call_limit", "tool_round_limit"}
         and bool(terminal_tools)
         and hasattr(model, "bind_tools")
     )

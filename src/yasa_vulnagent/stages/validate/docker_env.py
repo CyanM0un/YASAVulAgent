@@ -176,9 +176,12 @@ class DockerRuntime:
         return self._exec(["rmi", "-f", ref], timeout=30)
 
     def list_managed_images(self, *, run_id: str | None = None) -> list[dict[str, Any]]:
-        cmd = ["images", "--filter", f"label={MANAGED_LABEL}"]
-        if run_id and run_id.strip():
-            cmd.extend(["--filter", f"label=yasa.run_id={run_id.strip()}"])
+        cmd = ["images", "--no-trunc", "--filter", f"label={MANAGED_LABEL}"]
+        if run_id is not None:
+            clean_run_id = str(run_id).strip()
+            if not clean_run_id:
+                raise ValueError("run_id filter must be non-empty when provided")
+            cmd.extend(["--filter", f"label=yasa.run_id={clean_run_id}"])
         cmd.extend(["--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}\t{{.CreatedAt}}"])
         res = self._exec(cmd, timeout=15)
         if not res["ok"]:

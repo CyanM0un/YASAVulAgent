@@ -522,6 +522,100 @@ class TestPostEvalRegressions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_settings(env_file=env_file)
 
+    def test_step_budget_exhaustion_triggers_terminal_tool_grace_call(self) -> None:
+        finished: dict[str, str] = {}
+
+        def explore(n: int) -> dict[str, Any]:
+            return {"explored": n}
+
+        def finish_task(summary: str) -> dict[str, Any]:
+            finished["summary"] = summary
+            return {"status": "ok"}
+
+        model = _WindDownAndGraceModel(obey_grace=True)
+        session = AgentSession(
+            session_id="s-step-budget",
+            name="StepBudgetTest",
+            role="test",
+            stage="test",
+            model=model,
+            system_prompt="System prompt",
+            tools=[
+                StructuredTool.from_function(func=explore, name="explore", description="Explore item."),
+                StructuredTool.from_function(func=finish_task, name="finish_task", description="Finish task."),
+            ],
+            stop_tools=("finish_task",),
+        )
+        res = asyncio.run(
+            session.run_turn("Do work", max_rounds=10, max_model_calls=2, finalize_on_exhaustion=True)
+        )
+        self.assertEqual(res.stop_reason, "finish_tool")
+        self.assertEqual(res.stopped_by_tool, "finish_task")
+        self.assertEqual(finished.get("summary"), "grace ok")
+        self.assertIn(["finish_task"], model.bound_tool_sets)
+
+    def test_cleanup_rejects_missing_run_id_and_skips_replaced_image_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docker = _TrackingFakeDocker()
+            docker.images["yasa-validate-other:latest"] = {
+                "tag": "yasa-validate-other:latest",
+                "ref": "yasa-validate-other:latest",
+                "image_id": "sha256:other1111",
+                "size_bytes": 100,
+                "size_human": "100B",
+                "run_id": "other-run",
+            }
+            docker.images["yasa-validate-old:latest"] = {
+                "tag": "yasa-validate-old:latest",
+                "ref": "yasa-validate-old:latest",
+                "image_id": "sha256:replacement",
+                "size_bytes": 100,
+                "size_human": "100B",
+                "run_id": "different-run",
+            }
+
+            # Case 1: missing run_id in run.json must raise ValueError and never list/remove other runs' images
+            bad_run = root / "empty_run.json"
+            bad_run.write_text("{}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                run_cleanup(bad_run, dry_run=True, docker_override=docker)
+            self.assertEqual(docker.removed_images, [])
+
+            # Case 2: tag now points to sha256:replacement while run.json recorded sha256:original -> must NOT include
+            stale_run = root / "stale_run.json"
+            stale_run.write_text(
+                json.dumps(
+                    {
+                        "run_id": "old-run",
+                        "environment": {
+                            "image_tag": "yasa-validate-old:latest",
+                            "image_id": "sha256:original",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            dry = run_cleanup(stale_run, dry_run=True, docker_override=docker)
+            self.assertEqual(dry["candidates"], [])
+
+            # Case 3: tag changes right before removal -> pre-removal recheck blocks deletion
+            class _MutatingTagDocker(_TrackingFakeDocker):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self.inspected = 0
+
+                def inspect_image_id(self, image_tag: str) -> str | None:
+                    self.inspected += 1
+                    return "sha256:original" if self.inspected == 1 else "sha256:replaced-midflight"
+
+            mut_docker = _MutatingTagDocker()
+            res = run_cleanup(stale_run, dry_run=False, docker_override=mut_docker)
+            self.assertEqual(res["removed"], [])
+            self.assertEqual(len(res["failed"]), 1)
+            self.assertIn("mismatch", res["failed"][0]["error"])
+            self.assertEqual(mut_docker.removed_images, [])
+
 
 if __name__ == "__main__":
     unittest.main()
