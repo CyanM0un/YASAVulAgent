@@ -105,7 +105,7 @@ class TestDashboard(unittest.TestCase):
             console.print(dash.render())
             rendered = console.export_text()
 
-            self.assertIn("YASAVulAgent V2 Live Dashboard", rendered)
+            self.assertIn("YASAVulAgent Live Dashboard", rendered)
             self.assertIn("demo-repo", rendered)
             self.assertIn("90.0%", rendered)
             self.assertIn("SSRF Specialist", rendered)

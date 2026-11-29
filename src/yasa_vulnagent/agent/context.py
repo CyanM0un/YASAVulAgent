@@ -57,7 +57,7 @@ class ContextManager:
         if used <= self.trigger_tokens():
             return False
         if used >= self.hard_ceiling_tokens():
-            return len(messages) > 3
+            return len(messages) >= 2
         # Hysteresis guard: require meaningful growth since last compaction so we
         # never enter a per-turn compaction thrashing loop that destroys prefix cache.
         if self._last_compacted_tokens > 0:
@@ -65,6 +65,32 @@ class ContextManager:
             if growth < int(self.max_tokens * self.min_savings_ratio):
                 return False
         return len(_history_units(messages)) >= 2
+
+    def fit_hard_ceiling(self, messages: list[Any]) -> list[Any]:
+        """Last-resort guard when even a 2-message or post-compaction payload exceeds hard ceiling."""
+        from langchain_core.messages import HumanMessage, ToolMessage
+        from .artifacts import truncate_text
+
+        if self.counter.count_messages(messages) <= self.hard_ceiling_tokens():
+            return messages
+        budget_per_msg = max(1_024, self.target_tokens() // max(1, len(messages) - 1))
+        fitted: list[Any] = []
+        for idx, msg in enumerate(messages):
+            if idx == 0 and _is_system(msg):
+                fitted.append(msg)
+                continue
+            content = getattr(msg, "content", None)
+            if isinstance(content, str) and self.counter.count_text(content) > budget_per_msg:
+                clipped, _ = truncate_text(content, self.counter, budget_per_msg)
+                if _is_tool_message(msg):
+                    fitted.append(ToolMessage(content=clipped, tool_call_id=msg.tool_call_id))
+                    continue
+                if _is_human(msg):
+                    fitted.append(HumanMessage(content=clipped))
+                    continue
+            fitted.append(msg)
+        assert_valid_pairing(fitted)
+        return fitted
 
     def compact(self, messages: list[Any], *, hint: str | None = None) -> list[Any]:
         """Synchronous deterministic compaction down to ``target_tokens``."""

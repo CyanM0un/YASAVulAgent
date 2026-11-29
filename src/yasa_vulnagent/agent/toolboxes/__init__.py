@@ -1,4 +1,4 @@
-"""Shared toolboxes for all V2 stages."""
+"""Shared toolboxes for all workflow stages."""
 
 from .fs import FsToolbox, ReadCache, normalize_evidence_ref, normalize_evidence_refs
 from .git import GitToolbox

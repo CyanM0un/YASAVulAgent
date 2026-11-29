@@ -80,7 +80,7 @@ def specialist_tools(
     finished_sink: dict[str, Any] | None = None,
 ) -> list[StructuredTool]:
     def list_entries(path_prefix: str = "") -> dict[str, Any]:
-        items = workspace.list_entries(path_prefix=path_prefix)
+        items = workspace.list_entries(status="confirmed", path_prefix=path_prefix)
         return {
             "count": len(items),
             "entries": [
@@ -196,11 +196,18 @@ def specialist_tools(
     return tools
 
 
-def verifier_tools(workspace: WorkspaceStore) -> list[StructuredTool]:
+def verifier_tools(
+    workspace: WorkspaceStore,
+    *,
+    allowed_finding_ids: set[str] | None = None,
+) -> list[StructuredTool]:
     def get_finding_detail(finding_id: str) -> dict[str, Any]:
-        finding = workspace.get_finding(finding_id.strip())
+        fid = finding_id.strip()
+        if allowed_finding_ids is not None and fid not in allowed_finding_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this verifier"}
+        finding = workspace.get_finding(fid)
         if finding is None:
-            return {"error": f"unknown finding_id: {finding_id}"}
+            return {"error": f"unknown finding_id: {fid}"}
         return finding
 
     def submit_static_verdict(
@@ -211,8 +218,11 @@ def verifier_tools(workspace: WorkspaceStore) -> list[StructuredTool]:
         counterevidence: str = "",
         needs_dynamic_validation: bool = False,
     ) -> dict[str, Any]:
+        fid = finding_id.strip()
+        if allowed_finding_ids is not None and fid not in allowed_finding_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this verifier"}
         return workspace.submit_static_verdict(
-            finding_id=finding_id.strip(),
+            finding_id=fid,
             verdict=verdict.strip().lower(),
             confidence=confidence.strip().lower() or "medium",
             rationale=rationale[:3000],

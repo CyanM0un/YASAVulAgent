@@ -19,6 +19,7 @@ from .context import ContextManager
 from .retry import RetryPolicy
 from .runtime import AgentResult, repair_pending_tool_calls, response_text, run_tool_loop_async
 from .tokens import TokenCounter
+from .toolboxes.shell import redact_secrets
 
 
 logger = logging.getLogger(__name__)
@@ -249,20 +250,23 @@ class AgentSession:
             SystemMessage(content=_CHECKPOINT_SYSTEM_PROMPT),
             HumanMessage(content=f"Compact this earlier history:\n\n{serialized_history}"),
         ]
+        timeout = min(60.0, float(self.request_timeout or 60.0))
         try:
-            if self.model_semaphore is not None:
-                async with self.model_semaphore:
-                    resp = (
-                        await asyncio.to_thread(self.model.invoke, prompt)
-                        if hasattr(self.model, "invoke")
-                        else await self.model.ainvoke(prompt)
-                    )
-            else:
-                resp = (
+            async def _invoke() -> Any:
+                if self.model_semaphore is not None:
+                    async with self.model_semaphore:
+                        return (
+                            await asyncio.to_thread(self.model.invoke, prompt)
+                            if hasattr(self.model, "invoke")
+                            else await self.model.ainvoke(prompt)
+                        )
+                return (
                     await asyncio.to_thread(self.model.invoke, prompt)
                     if hasattr(self.model, "invoke")
                     else await self.model.ainvoke(prompt)
                 )
+
+            resp = await asyncio.wait_for(_invoke(), timeout=timeout)
             if self.usage is not None:
                 self.usage.record(
                     stage=f"{self.stage}.compact",
@@ -284,8 +288,9 @@ class AgentSession:
         if self.transcript_path is None:
             return
         try:
+            encoded = redact_secrets(json.dumps(event, ensure_ascii=False, default=str))
             with self.transcript_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(event, ensure_ascii=False, default=str) + "\n")
+                fh.write(encoded + "\n")
                 fh.flush()
         except OSError:
             pass

@@ -18,15 +18,18 @@ class _FakeDockerRuntime:
     def preflight(self) -> dict[str, Any]:
         return {"available": True, "server_version": "28.4.0", "local_images": ["python:3.12-slim"], "mirror": ""}
 
+    def inspect_image_id(self, image_tag: str) -> str:
+        return f"sha256:{image_tag}"
+
     def build_image(self, dockerfile: Path, context_dir: Path, image_tag: str, *, timeout: int = 600) -> dict[str, Any]:
-        return {"ok": True, "returncode": 0, "text": f"Successfully tagged {image_tag}"}
+        return {"ok": True, "returncode": 0, "text": f"Successfully tagged {image_tag}", "image_id": f"sha256:{image_tag}"}
 
     def run_in_container(self, image_tag: str, command: str, *, network: str = "none", timeout: int = 120) -> dict[str, Any]:
         return {"ok": True, "returncode": 0, "text": f"POC_OK: {command}"}
 
 
 class _StageAwareFakeModel:
-    """Deterministic fake model that exercises every V2 stage's real tool calls."""
+    """Deterministic fake model that exercises every stage's real tool calls."""
 
     def __init__(self) -> None:
         self.model_name = "deepseek-flash"
@@ -207,9 +210,15 @@ class _StageAwareFakeModel:
                     tool_calls=[{"id": "ve1", "name": "build_docker_image", "args": {"dockerfile_content": "FROM python:3.12-slim\nCOPY . /app\n"}}],
                     usage_metadata=usage,
                 )
+            if step == 1:
+                return AIMessage(
+                    content="Running smoke test",
+                    tool_calls=[{"id": "ve2", "name": "run_in_container", "args": {"command": "python -c 'import app.views'"}}],
+                    usage_metadata=usage,
+                )
             return AIMessage(
                 content="Env ready",
-                tool_calls=[{"id": "ve2", "name": "record_environment_ready", "args": {"smoke_summary": "python imports ok"}}],
+                tool_calls=[{"id": "ve3", "name": "record_environment_ready", "args": {"smoke_summary": "python imports ok"}}],
                 usage_metadata=usage,
             )
 
@@ -222,6 +231,7 @@ class _StageAwareFakeModel:
                     usage_metadata=usage,
                 )
             if step == 1 and fids:
+                exec_id = str(last_tool_payload.get("exec_id") or "")
                 return AIMessage(
                     content="Recording PoC",
                     tool_calls=[{
@@ -233,6 +243,7 @@ class _StageAwareFakeModel:
                             "poc_command": "python -c 'print(123)'",
                             "raw_output": str(last_tool_payload.get("text", "POC_OK")),
                             "summary": "Reproduced outbound request to internal target.",
+                            "exec_ids": [exec_id] if exec_id else [],
                         },
                     }],
                     usage_metadata=usage,
@@ -356,7 +367,7 @@ class _StageAwareFakeModel:
         return {}
 
 
-class TestEndToEndV2Workflow(unittest.TestCase):
+class TestEndToEndWorkflow(unittest.TestCase):
     def test_full_five_stage_workflow_and_context_isolation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -419,7 +430,7 @@ class TestEndToEndV2Workflow(unittest.TestCase):
                 self.assertTrue((stages_dir / "report" / "submissions" / f"{f['finding_id']}.md").is_file())
 
                 sessions = ws.list_sessions()
-                # All 5 stages together used only 11 long-lived sessions (vs 330 in V1!)
+                # All 5 stages together used only 11 long-lived sessions
                 self.assertLessEqual(len(sessions), 12)
 
             usage_data = json.loads((run_dir / "usage.json").read_text(encoding="utf-8"))

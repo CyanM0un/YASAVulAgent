@@ -75,11 +75,19 @@ def run_stage(
 
     workspace = WorkspaceStore(_workspace_path(working_state))
     try:
+        audit_mode = str(working_state.get("audit_mode") or settings.audit_mode)
+        locked_mode = workspace.get_kv("audit_mode")
+        if locked_mode and str(locked_mode) != audit_mode:
+            raise ValueError(
+                f"audit mode cannot be changed after audit started (locked={locked_mode}, requested={audit_mode})"
+            )
+        workspace.set_kv("audit_mode", audit_mode)
+
         status, summary, sessions_snap = run_coroutine(
             _run_audit_async(
                 repository=repository,
                 artifact_dir=artifact_dir,
-                audit_mode=str(working_state.get("audit_mode") or settings.audit_mode),
+                audit_mode=audit_mode,
                 context=context,
                 workspace=workspace,
                 usage=usage,
@@ -264,8 +272,8 @@ async def _run_audit_async(
         coordinator.register_session(root_session)
 
         overview = str(workspace.get_kv("overview_markdown", "") or "")
-        entries = workspace.list_entries()
-        history = workspace.list_security_history()
+        entries = workspace.list_entries(status="confirmed") if audit_mode in {"combined", "discover"} else []
+        history = workspace.list_security_history() if audit_mode in {"combined", "history"} else []
         entry_groups = _summarize_entries_by_module(entries)
         root_prompt = json.dumps(
             {
@@ -279,8 +287,9 @@ async def _run_audit_async(
                     for h in history[:12]
                 ],
                 "instruction": (
-                    "Orchestrate static vulnerability auditing by spawning 3-6 broad attack-surface "
-                    "AuditSpecialists, waiting for them, checking coverage/findings, and calling finish_audit_phase."
+                    f"Audit mode is '{audit_mode}'. Orchestrate static vulnerability auditing by spawning "
+                    "3-6 broad attack-surface AuditSpecialists, waiting for them, checking coverage/findings, "
+                    "and calling finish_audit_phase."
                 ),
             },
             ensure_ascii=False,
@@ -309,10 +318,11 @@ async def _run_audit_async(
 
             async def _run_verifier_bucket(bucket_idx: int, bucket_findings: list[dict[str, Any]]) -> dict[str, Any]:
                 vid = f"audit-verifier-{bucket_idx + 1}"
+                assigned_ids = {f["finding_id"] for f in bucket_findings}
                 v_tools = [
                     *FsToolbox(repository, cache=read_cache).langchain_tools(),
                     *yasa_tools,
-                    *verifier_tools(workspace),
+                    *verifier_tools(workspace, allowed_finding_ids=assigned_ids),
                 ]
                 v_session = AgentSession(
                     session_id=vid,
@@ -376,9 +386,27 @@ async def _run_audit_async(
 
     all_sessions = [*coordinator.list_agents(), *verifier_snaps]
     remaining_unverified = workspace.list_findings(statuses=("candidate",))
-    phase_a_ok = phase_a_result.stop_reason in {"finish_tool", "complete"}
-    status = "complete" if (phase_a_ok and not remaining_unverified and not usage.exceeded()) else "partial"
-    summary = finished_phase_a.get("summary") or phase_a_result.content.strip() or f"audit {status}"
+    all_findings = workspace.list_findings()
+    audit_coverage = workspace.list_coverage(stage="audit")
+    failed_sessions = [s["session_id"] for s in all_sessions if s.get("status") == "failed" or s.get("error")]
+    total_tool_calls = sum(int(s.get("tool_calls", 0)) for s in all_sessions)
+    gaps: list[str] = []
+    if phase_a_result.stop_reason != "finish_tool":
+        gaps.append(f"audit root did not call finish_audit_phase (stop_reason={phase_a_result.stop_reason})")
+    if failed_sessions:
+        gaps.append(f"failed sessions: {', '.join(failed_sessions)}")
+    if total_tool_calls == 0:
+        gaps.append("no tools were executed during audit")
+    if (entries or history) and not audit_coverage and not all_findings:
+        gaps.append("no coverage or findings were recorded for non-empty audit inputs")
+    if remaining_unverified:
+        gaps.append(f"{len(remaining_unverified)} candidate findings remain unverified")
+    if usage.exceeded():
+        gaps.append(f"budget exceeded: {usage.exceeded()}")
+
+    status = "complete" if not gaps else "partial"
+    base_summary = finished_phase_a.get("summary") or phase_a_result.content.strip() or f"audit {status}"
+    summary = base_summary if not gaps else f"{base_summary}\nGaps: {'; '.join(gaps)}"
     return status, summary, all_sessions
 
 

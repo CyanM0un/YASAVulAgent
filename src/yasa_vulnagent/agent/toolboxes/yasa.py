@@ -127,17 +127,21 @@ class YasaMcpManager:
 
 
 class YasaToolbox:
-    """Expose YASA MCP structural code-graph queries as LangChain tools."""
+    """Expose YASA MCP structural code-graph queries aligned to yasa_mcp server schemas."""
 
     def __init__(self, session: Any | None, repository: Path, *, timeout: float = 45.0) -> None:
         self.session = session
         self.repository = repository.expanduser().resolve()
         self.timeout = max(5.0, float(timeout))
 
+    def build_payload(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Build the exact server-schema payload for a YASA MCP tool."""
+        return {"project_path": str(self.repository), **arguments}
+
     async def _call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if self.session is None:
             return {"error": "YASA MCP is unavailable; use read_file/search_text instead"}
-        payload = {"project_root": str(self.repository), **arguments}
+        payload = self.build_payload(tool_name, arguments)
         try:
             result = await asyncio.wait_for(
                 self.session.call_tool(tool_name, payload), timeout=self.timeout
@@ -150,6 +154,8 @@ class YasaToolbox:
             if isinstance(text, str):
                 parts.append(text)
         joined = "\n".join(parts).strip()
+        if getattr(result, "isError", False):
+            return {"error": joined or f"YASA {tool_name} returned an error"}
         try:
             parsed = json.loads(joined)
             return parsed if isinstance(parsed, dict) else {"result": parsed}
@@ -160,20 +166,60 @@ class YasaToolbox:
         if self.session is None:
             return []
 
-        async def search_symbol(query: str, limit: int = 20) -> dict[str, Any]:
-            return await self._call("search_symbol", {"query": query, "limit": limit})
+        async def search_symbol(
+            query: str,
+            kind: str = "",
+            limit: int = 20,
+            detail_level: str = "summary",
+        ) -> dict[str, Any]:
+            args: dict[str, Any] = {
+                "search": query,
+                "max_results": max(1, int(limit)),
+                "detail_level": detail_level if detail_level in {"summary", "full"} else "summary",
+            }
+            if kind and kind.strip():
+                args["kind"] = kind.strip()
+            return await self._call("search_symbol", args)
 
-        async def get_function(name: str, file_path: str = "") -> dict[str, Any]:
-            args: dict[str, Any] = {"name": name}
-            if file_path:
-                args["file_path"] = file_path
+        async def get_function(
+            name: str = "",
+            file_path: str = "",
+            detail_level: str = "full",
+            max_results: int = 10,
+        ) -> dict[str, Any]:
+            args: dict[str, Any] = {
+                "detail_level": detail_level if detail_level in {"summary", "full"} else "full",
+                "max_results": max(1, int(max_results)),
+            }
+            if name and name.strip():
+                args["name"] = name.strip()
+            if file_path and file_path.strip():
+                args["file_path"] = file_path.strip()
             return await self._call("get_function", args)
 
-        async def get_class_by_name(name: str) -> dict[str, Any]:
-            return await self._call("get_class_by_name", {"name": name})
+        async def get_class_by_name(name: str, include_methods: bool = True, max_results: int = 10) -> dict[str, Any]:
+            return await self._call(
+                "get_class_by_name",
+                {"name": name, "include_methods": bool(include_methods), "max_results": max(1, int(max_results))},
+            )
 
-        async def get_import_by_file(file_path: str) -> dict[str, Any]:
-            return await self._call("get_import_by_file", {"file_path": file_path})
+        async def get_import_by_file(file_path: str, max_results: int = 50) -> dict[str, Any]:
+            return await self._call(
+                "get_import_by_file",
+                {"file_path": file_path, "max_results": max(1, int(max_results))},
+            )
+
+        async def get_call_graph(name: str, file_path: str = "", depth: int = 3) -> dict[str, Any]:
+            args: dict[str, Any] = {"name": name, "depth": max(1, min(6, int(depth)))}
+            if file_path and file_path.strip():
+                args["file_path"] = file_path.strip()
+            return await self._call("get_call_graph", args)
+
+        async def get_reference_by_function(name: str, file_path: str = "", max_results: int = 20) -> dict[str, Any]:
+            args: dict[str, Any] = {"name": name, "max_results": max(1, int(max_results))}
+            if file_path and file_path.strip():
+                args["file_path"] = file_path.strip()
+            return await self._call("get_reference_by_function", args)
 
         return [
             StructuredTool.from_function(
@@ -184,7 +230,7 @@ class YasaToolbox:
             StructuredTool.from_function(
                 coroutine=get_function,
                 name="get_function",
-                description="Look up a function definition and call relationships via YASA.",
+                description="Look up a function definition by name or file_path via YASA.",
             ),
             StructuredTool.from_function(
                 coroutine=get_class_by_name,
@@ -195,5 +241,15 @@ class YasaToolbox:
                 coroutine=get_import_by_file,
                 name="get_import_by_file",
                 description="Inspect imports and module dependencies for a file via YASA.",
+            ),
+            StructuredTool.from_function(
+                coroutine=get_call_graph,
+                name="get_call_graph",
+                description="Trace outbound call graph from a function up to depth hops via YASA.",
+            ),
+            StructuredTool.from_function(
+                coroutine=get_reference_by_function,
+                name="get_reference_by_function",
+                description="Find callers and references to a function across the repository via YASA.",
             ),
         ]

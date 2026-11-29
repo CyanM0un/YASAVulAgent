@@ -61,3 +61,21 @@ class RunContext:
     yasa_mcp: Any | None = None
     docker: Any | None = None
     skip_yasa_init: bool = False
+
+
+def compute_overall_status(state: RunState) -> str:
+    """Compute overall run status from the latest recorded status of each stage."""
+    latest: dict[str, str] = {}
+    for item in state.get("stages", []):
+        name = str(item.get("name", ""))
+        status = str(item.get("status", ""))
+        if name:
+            latest[name] = status
+    statuses = list(latest.values())
+    if any(s == "failed" for s in statuses):
+        return "failed"
+    if any(s == "blocked" for s in statuses):
+        return "blocked"
+    if any(s == "partial" for s in statuses):
+        return "partial"
+    return "complete"

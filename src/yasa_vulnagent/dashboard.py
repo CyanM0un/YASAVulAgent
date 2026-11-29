@@ -1,4 +1,4 @@
-"""Lightweight pure-Python rich.live real-time dashboard for YASAVulAgent V2."""
+"""Lightweight pure-Python rich.live real-time dashboard for YASAVulAgent."""
 
 from __future__ import annotations
 
@@ -176,7 +176,7 @@ class RunDashboard:
             f"Compactions: {compactions}  |  Est. Cost: ¥{cost:.3f}",
             style="bold white",
         )
-        header_panel = Panel(header_text, title="YASAVulAgent V2 Live Dashboard", border_style="cyan")
+        header_panel = Panel(header_text, title="YASAVulAgent Live Dashboard", border_style="cyan")
 
         # 2. 5-Stage Pipeline Strip
         stage_table = Table(expand=True, box=None, show_header=False)

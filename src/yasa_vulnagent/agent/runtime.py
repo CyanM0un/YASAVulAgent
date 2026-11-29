@@ -207,6 +207,7 @@ async def run_tool_loop_async(
             before_tokens = counter.count_messages(messages)
             hint = compaction_hint() if compaction_hint is not None else None
             messages = await context.compact_async(messages, summarizer=summarizer, hint=hint)
+            messages = context.fit_hard_ceiling(messages)
             after_tokens = counter.count_messages(messages)
             counters["compactions"] += 1
             compaction_delta = 1

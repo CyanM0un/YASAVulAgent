@@ -1,4 +1,4 @@
-"""Clean Docker runtime helper with local image detection and mirror awareness."""
+"""Clean Docker runtime helper with local image detection, mirror awareness, and identity checks."""
 
 from __future__ import annotations
 
@@ -11,6 +11,20 @@ from ...agent.toolboxes import redact_secrets
 
 
 logger = logging.getLogger(__name__)
+
+
+def git_head(repository: Path) -> str:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repository), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
 
 
 class DockerRuntime:
@@ -75,11 +89,23 @@ class DockerRuntime:
             if line.strip() and "<none>" not in line
         ]
 
+    def inspect_image_id(self, image_tag: str) -> str | None:
+        res = self._exec(["image", "inspect", "--format", "{{.Id}}", image_tag], timeout=15)
+        if not res["ok"]:
+            return None
+        image_id = res["text"].strip()
+        return image_id or None
+
     def build_image(self, dockerfile: Path, context_dir: Path, image_tag: str, *, timeout: int = 600) -> dict[str, Any]:
-        return self._exec(
+        res = self._exec(
             ["build", "-f", str(dockerfile), "-t", image_tag, str(context_dir)],
             timeout=timeout,
         )
+        if res["ok"]:
+            image_id = self.inspect_image_id(image_tag)
+            if image_id:
+                res["image_id"] = image_id
+        return res
 
     def run_in_container(
         self,

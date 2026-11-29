@@ -1,4 +1,4 @@
-"""Streamlined grouped configuration for YASAVulAgent V2."""
+"""Streamlined grouped configuration for YASAVulAgent."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, Mapping
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-DEFAULT_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"
 DEFAULT_REQUEST_TIMEOUT = 180
 
@@ -245,7 +245,7 @@ def load_settings(
     env_file: Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> Settings:
-    """Load V2 settings from .env and process environment (process env wins)."""
+    """Load settings from .env and process environment (process env wins)."""
     dotenv_path = env_file if env_file is not None else PROJECT_ROOT / ".env"
     merged: dict[str, str] = parse_dotenv(dotenv_path)
     merged.update(os.environ if environ is None else environ)
@@ -273,7 +273,13 @@ def load_settings(
     # Guard against accidentally low legacy values that cause compaction thrashing
     context_tokens = max(context_tokens, 32_000)
 
+    stage_timeout_raw = str(merged.get("STAGE_TIMEOUT", "")).strip()
     stage_timeout = _positive_int(merged, "STAGE_TIMEOUT", DEFAULT_STAGE_TIMEOUT)
+
+    def _stage_timeout(key: str, default_val: int) -> int:
+        if str(merged.get(key, "")).strip():
+            return _positive_int(merged, key, default_val)
+        return stage_timeout if stage_timeout_raw else default_val
 
     return Settings(
         llm=LlmSettings(
@@ -302,11 +308,11 @@ def load_settings(
             max_total_tokens=_non_negative_int(merged, "AGENT_MAX_TOTAL_TOKENS", 0),
             max_total_cost=_non_negative_float(merged, "AGENT_MAX_TOTAL_COST", 0.0),
             stage_timeout=stage_timeout,
-            init_timeout=_positive_int(merged, "INIT_TIMEOUT", DEFAULT_INIT_TIMEOUT),
-            discover_timeout=_positive_int(merged, "DISCOVER_TIMEOUT", DEFAULT_DISCOVER_TIMEOUT),
-            audit_timeout=_positive_int(merged, "AUDIT_TIMEOUT", DEFAULT_AUDIT_TIMEOUT),
-            validate_timeout=_positive_int(merged, "VALIDATE_TIMEOUT", DEFAULT_VALIDATE_TIMEOUT),
-            report_timeout=_positive_int(merged, "REPORT_TIMEOUT", DEFAULT_REPORT_TIMEOUT),
+            init_timeout=_stage_timeout("INIT_TIMEOUT", DEFAULT_INIT_TIMEOUT),
+            discover_timeout=_stage_timeout("DISCOVER_TIMEOUT", DEFAULT_DISCOVER_TIMEOUT),
+            audit_timeout=_stage_timeout("AUDIT_TIMEOUT", DEFAULT_AUDIT_TIMEOUT),
+            validate_timeout=_stage_timeout("VALIDATE_TIMEOUT", DEFAULT_VALIDATE_TIMEOUT),
+            report_timeout=_stage_timeout("REPORT_TIMEOUT", DEFAULT_REPORT_TIMEOUT),
             price_table=get("USAGE_PRICE_TABLE", ""),
         ),
         infra=InfraSettings(

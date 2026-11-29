@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from importlib.resources import files
 from pathlib import Path
@@ -22,10 +23,10 @@ from ...agent.usage import UsageRecorder
 from ...agent.workspace import WorkspaceStore
 from ...config import load_settings
 from ...observability import start_run_logging, trace_node
-from ...storage import load_state, mark_failed, utc_now
-from ...workflow.state import RunContext, RunState
+from ...storage import load_state, mark_failed, save_state, utc_now
+from ...workflow.state import RunContext, RunState, compute_overall_status
 from ..common import record_stage
-from .docker_env import DockerRuntime
+from .docker_env import DockerRuntime, git_head
 
 
 logger = logging.getLogger(__name__)
@@ -42,13 +43,25 @@ def _workspace_path(state: RunState) -> Path:
     return Path(state["stages_dir"]).parent / "workspace.sqlite"
 
 
+def _audit_completed_or_partial(state: RunState) -> bool:
+    recs = [item for item in state.get("stages", []) if item.get("name") == "audit"]
+    return bool(recs and recs[-1].get("status") in {"complete", "partial"})
+
+
 def _select_findings(
     workspace: WorkspaceStore,
     explicit_ids: list[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], int, list[str]]:
     if explicit_ids:
-        selected = [workspace.get_finding(fid) for fid in explicit_ids]
-        return [f for f in selected if f is not None]
+        found: list[dict[str, Any]] = []
+        missing: list[str] = []
+        for fid in explicit_ids:
+            item = workspace.get_finding(fid)
+            if item is None or item["status"] not in {"confirmed", "needs_validation"}:
+                missing.append(fid)
+            else:
+                found.append(item)
+        return found, len(found), missing
     eligible = workspace.list_findings(statuses=("confirmed", "needs_validation"))
     eligible.sort(
         key=lambda f: (
@@ -57,7 +70,13 @@ def _select_findings(
             f["finding_id"],
         )
     )
-    return eligible[:_MAX_VALIDATE_FINDINGS]
+    return eligible[:_MAX_VALIDATE_FINDINGS], len(eligible), []
+
+
+def _unique_image_tag(repository: Path, run_id: str) -> str:
+    slug = re.sub(r"[^a-z0-9-]+", "-", repository.name.lower()).strip("-")[:20] or "repo"
+    short_run = re.sub(r"[^a-z0-9]+", "", run_id.lower())[-8:] or "run"
+    return f"yasa-validate-{slug}-{short_run}:latest"
 
 
 @trace_node("workflow.validate")
@@ -71,6 +90,7 @@ def run_stage(
     artifact_dir = Path(state["stages_dir"]) / "validate"
     artifact_dir.mkdir(parents=True, exist_ok=True)
     repository = Path(state["repository"]).expanduser().resolve()
+    run_id = str(state.get("run_id") or "run")
 
     running = record_stage(
         "validate",
@@ -92,16 +112,17 @@ def run_stage(
         explicit_ids = list(working_state.get("validation_finding_ids") or [])
         rerun = bool(working_state.get("validation_rerun"))
         env_mode = str(working_state.get("validation_environment_mode") or "auto")
-        if rerun:
-            for item in workspace.list_findings():
-                workspace.update_validation(finding_id=item["finding_id"], validation_status="not_run", payload={})
 
-        selected = _select_findings(workspace, explicit_ids or None)
-        if not selected:
+        # Validate selection BEFORE mutating anything on --rerun
+        selected, total_eligible, missing_ids = _select_findings(workspace, explicit_ids or None)
+        if missing_ids:
             status = "blocked"
-            message = "no confirmed or needs_validation findings available to validate"
+            message = f"requested finding IDs are missing or ineligible: {', '.join(missing_ids)}"
             validation_file = artifact_dir / "validation.json"
-            atomic_write_json(validation_file, {"status": status, "reason": "no_findings", "findings": []})
+            atomic_write_json(
+                validation_file,
+                {"status": status, "reason": "invalid_finding_ids", "missing_ids": missing_ids, "findings": []},
+            )
             usage.write(artifact_dir / "usage.json", stage_prefix="validate")
             upd = record_stage(
                 "validate",
@@ -109,13 +130,43 @@ def run_stage(
                 status=status,
                 message=message,
                 started_at=started_at,
-                details={"validation_file": str(validation_file), "stop_reason": "no_findings"},
+                details={"validation_file": str(validation_file), "stop_reason": "invalid_finding_ids"},
             )
             return {**upd, "validation": {"status": status, "validation_file": str(validation_file)}}
+
+        if not selected:
+            upstream_ok = _audit_completed_or_partial(working_state)
+            status = "complete" if upstream_ok else "blocked"
+            reason = "no_eligible_findings" if upstream_ok else "audit_missing"
+            message = (
+                "no confirmed or needs_validation findings to validate"
+                if upstream_ok
+                else "validate requires a completed or partial audit stage"
+            )
+            validation_file = artifact_dir / "validation.json"
+            atomic_write_json(
+                validation_file,
+                {"status": status, "reason": reason, "total_eligible": 0, "deferred_count": 0, "findings": []},
+            )
+            usage.write(artifact_dir / "usage.json", stage_prefix="validate")
+            upd = record_stage(
+                "validate",
+                working_state,
+                status=status,
+                message=message,
+                started_at=started_at,
+                details={"validation_file": str(validation_file), "stop_reason": reason},
+            )
+            return {**upd, "validation": {"status": status, "validation_file": str(validation_file)}}
+
+        if rerun:
+            for item in selected:
+                workspace.update_validation(finding_id=item["finding_id"], validation_status="not_run", payload={})
 
         status, message, env_state, sessions_snap = run_coroutine(
             _run_validate_async(
                 repository=repository,
+                run_id=run_id,
                 artifact_dir=artifact_dir,
                 selected=selected,
                 env_mode=env_mode,
@@ -124,11 +175,12 @@ def run_stage(
                 usage=usage,
             )
         )
-        updated_findings = [
-            workspace.get_finding(f["finding_id"]) or f for f in selected
-        ]
+        updated_findings = [workspace.get_finding(f["finding_id"]) or f for f in selected]
+        deferred_count = max(0, total_eligible - len(selected))
         counts = {
+            "total_eligible": total_eligible,
             "selected": len(updated_findings),
+            "deferred_count": deferred_count,
             "confirmed": sum(1 for f in updated_findings if f["validation_status"] == "confirmed"),
             "rejected": sum(1 for f in updated_findings if f["validation_status"] == "rejected"),
             "inconclusive": sum(
@@ -180,6 +232,7 @@ def run_stage(
 async def _prepare_environment(
     *,
     repository: Path,
+    run_id: str,
     artifact_dir: Path,
     env_mode: str,
     context: RunContext,
@@ -193,9 +246,34 @@ async def _prepare_environment(
     semaphore: asyncio.Semaphore,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     settings = context.settings
+    current_commit = git_head(repository)
     existing = workspace.get_kv("environment_state")
+
     if env_mode != "build" and isinstance(existing, dict) and existing.get("ready") and existing.get("image_tag"):
-        return existing, None
+        tag = str(existing["image_tag"])
+        inspect_fn = getattr(docker, "inspect_image_id", None)
+        live_image_id = inspect_fn(tag) if callable(inspect_fn) else existing.get("image_id", "mock")
+        stored_commit = str(existing.get("repo_commit", ""))
+        commit_ok = (not current_commit) or (not stored_commit) or (stored_commit == current_commit)
+        stored_id = str(existing.get("image_id", ""))
+        id_ok = live_image_id is not None and (not stored_id or live_image_id == stored_id)
+        if id_ok and commit_ok:
+            return existing, None
+        if env_mode == "reuse":
+            env_state = {
+                "ready": False,
+                "reason": "reuse_image_unavailable_or_stale",
+                "image_tag": tag,
+                "expected_commit": current_commit,
+                "stored_commit": stored_commit,
+            }
+            workspace.set_kv("environment_state", env_state)
+            return env_state, None
+
+    if env_mode == "reuse":
+        env_state = {"ready": False, "reason": "reuse_image_unavailable"}
+        workspace.set_kv("environment_state", env_state)
+        return env_state, None
 
     preflight = docker.preflight()
     if not preflight.get("available"):
@@ -205,8 +283,17 @@ async def _prepare_environment(
 
     env_dir = artifact_dir / "environment"
     env_dir.mkdir(parents=True, exist_ok=True)
-    image_tag = f"yasa-validate-{repository.name.lower().replace('_', '-')[:24]}:latest"
-    env_result: dict[str, Any] = {"ready": False, "image_tag": image_tag, "attempts": 0}
+    image_tag = _unique_image_tag(repository, run_id)
+    env_result: dict[str, Any] = {
+        "ready": False,
+        "image_tag": image_tag,
+        "image_id": "",
+        "repo_commit": current_commit,
+        "attempts": 0,
+        "last_build_ok": False,
+        "smoke_ok": False,
+        "smoke_exec_id": "",
+    }
 
     def build_docker_image(dockerfile_content: str) -> dict[str, Any]:
         if env_result["attempts"] >= 3:
@@ -214,19 +301,43 @@ async def _prepare_environment(
         env_result["attempts"] += 1
         df_path = env_dir / "Dockerfile"
         df_path.write_text(dockerfile_content, encoding="utf-8")
-        res = docker.build_image(df_path, repository, image_tag, timeout=min(600, settings.infra.command_timeout * 2))
+        res = docker.build_image(
+            df_path, repository, image_tag, timeout=min(600, settings.infra.command_timeout * 2)
+        )
         env_result["last_build_ok"] = bool(res.get("ok"))
+        env_result["smoke_ok"] = False
+        if res.get("ok"):
+            inspect_fn = getattr(docker, "inspect_image_id", None)
+            env_result["image_id"] = str(
+                res.get("image_id") or (inspect_fn(image_tag) if callable(inspect_fn) else "") or ""
+            )
         return res
 
     def run_in_container(command: str, timeout: int = 60) -> dict[str, Any]:
         if not env_result.get("last_build_ok"):
             return {"ok": False, "error": "build_docker_image must succeed before running container commands"}
-        return docker.run_in_container(image_tag, command, timeout=timeout)
+        res = docker.run_in_container(image_tag, command, timeout=timeout)
+        receipt = workspace.record_execution(
+            stage="validate.env",
+            image_tag=image_tag,
+            command=command,
+            returncode=int(res.get("returncode", -1)),
+            ok=bool(res.get("ok")),
+            output=str(res.get("text", "")),
+        )
+        if res.get("ok"):
+            env_result["smoke_ok"] = True
+            env_result["smoke_exec_id"] = receipt["exec_id"]
+        return {**res, "exec_id": receipt["exec_id"]}
 
     def record_environment_ready(smoke_summary: str) -> dict[str, Any]:
+        if not env_result.get("last_build_ok"):
+            return {"error": "cannot mark environment ready: build_docker_image has not succeeded"}
+        if not env_result.get("smoke_ok"):
+            return {"error": "cannot mark environment ready: run_in_container smoke test must succeed first"}
         env_result["ready"] = True
         env_result["smoke_summary"] = smoke_summary.strip()
-        return {"status": "ready", "image_tag": image_tag}
+        return {"status": "ready", "image_tag": image_tag, "image_id": env_result["image_id"]}
 
     def finish_environment(reason: str) -> dict[str, Any]:
         env_result["ready"] = False
@@ -244,12 +355,12 @@ async def _prepare_environment(
         StructuredTool.from_function(
             func=run_in_container,
             name="run_in_container",
-            description="Run a smoke-test command inside the built validation image.",
+            description="Run a smoke-test command inside the built validation image (required before marking ready).",
         ),
         StructuredTool.from_function(
             func=record_environment_ready,
             name="record_environment_ready",
-            description="Mark the validation Docker image as built and smoke-tested.",
+            description="Mark the validation Docker image ready after both build and smoke test succeed.",
         ),
         StructuredTool.from_function(
             func=finish_environment,
@@ -307,6 +418,7 @@ async def _prepare_environment(
 async def _run_validate_async(
     *,
     repository: Path,
+    run_id: str,
     artifact_dir: Path,
     selected: list[dict[str, Any]],
     env_mode: str,
@@ -334,10 +446,12 @@ async def _run_validate_async(
     semaphore = asyncio.Semaphore(settings.agent.max_concurrency)
     deadline = time.monotonic() + settings.stage_timeout_for("validate")
     sessions_snap: list[dict[str, Any]] = []
+    allowed_ids = {f["finding_id"] for f in selected}
 
     # 1. Long-lived EnvironmentAgent
     env_state, env_snap = await _prepare_environment(
         repository=repository,
+        run_id=run_id,
         artifact_dir=artifact_dir,
         env_mode=env_mode,
         context=context,
@@ -361,31 +475,66 @@ async def _run_validate_async(
         )
 
     image_tag = str(env_state["image_tag"])
+    recorded_poc_execs: list[str] = []
 
-    # 2. Long-lived PoCAgent (reuses container knowledge across all selected findings)
+    # 2. Long-lived PoCAgent (every container call produces a trusted read-only exec_id)
     def get_finding_detail(finding_id: str) -> dict[str, Any]:
-        return workspace.get_finding(finding_id.strip()) or {"error": f"unknown finding_id: {finding_id}"}
+        fid = finding_id.strip()
+        if fid not in allowed_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this validation run"}
+        return workspace.get_finding(fid) or {"error": f"unknown finding_id: {fid}"}
 
     def run_in_container(command: str, timeout: int = 90) -> dict[str, Any]:
-        return docker.run_in_container(image_tag, command, timeout=timeout)
+        res = docker.run_in_container(image_tag, command, timeout=timeout)
+        receipt = workspace.record_execution(
+            stage="validate.poc",
+            image_tag=image_tag,
+            command=command,
+            returncode=int(res.get("returncode", -1)),
+            ok=bool(res.get("ok")),
+            output=str(res.get("text", "")),
+        )
+        recorded_poc_execs.append(receipt["exec_id"])
+        return {**res, "exec_id": receipt["exec_id"]}
 
     def record_poc_result(
         finding_id: str,
         outcome: str,
-        poc_command: str,
-        raw_output: str,
         summary: str,
+        exec_ids: list[str] | None = None,
+        poc_command: str = "",
+        raw_output: str = "",
     ) -> dict[str, Any]:
+        fid = finding_id.strip()
+        if fid not in allowed_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this validation run"}
         clean = outcome.strip().lower()
         if clean not in {"reproduced", "not_reproduced", "inconclusive"}:
             clean = "inconclusive"
+        requested_execs = [e.strip() for e in (exec_ids or []) if str(e).strip()]
+        if not requested_execs and recorded_poc_execs:
+            requested_execs = [recorded_poc_execs[-1]]
+        trusted_execs = workspace.get_executions(requested_execs)
+        if clean in {"reproduced", "not_reproduced"} and not trusted_execs:
+            return {
+                "error": (
+                    "cannot record reproduced/not_reproduced without at least one verified exec_id "
+                    "from run_in_container"
+                )
+            }
+        finding = workspace.get_finding(fid) or {}
         return workspace.update_validation(
-            finding_id=finding_id.strip(),
+            finding_id=fid,
             validation_status="pending_verify",
             payload={
+                "finding_content_hash": finding.get("content_hash", ""),
+                "image_tag": image_tag,
+                "image_id": env_state.get("image_id", ""),
                 "poc_outcome": clean,
-                "poc_command": poc_command[:4000],
-                "raw_output": raw_output[:8000],
+                "exec_ids": [e["exec_id"] for e in trusted_execs],
+                "trusted_executions": trusted_execs,
+                "poc_command": (trusted_execs[-1]["command"] if trusted_execs else poc_command)[:4000],
+                "raw_output": (trusted_execs[-1]["output"] if trusted_execs else raw_output)[:8000],
                 "poc_summary": summary[:2000],
             },
         )
@@ -396,9 +545,9 @@ async def _run_validate_async(
     poc_tools = [
         *FsToolbox(repository, cache=read_cache).langchain_tools(),
         *MemoryToolbox(workspace, stage="validate.poc", session_id="validate-poc").langchain_tools(),
-        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect a finding's details."),
-        StructuredTool.from_function(func=run_in_container, name="run_in_container", description="Run a PoC command inside the validation Docker container."),
-        StructuredTool.from_function(func=record_poc_result, name="record_poc_result", description="Record the PoC command, raw output, and observed outcome for a finding."),
+        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect an assigned finding's details."),
+        StructuredTool.from_function(func=run_in_container, name="run_in_container", description="Run a PoC command inside the validation Docker container; returns a trusted exec_id."),
+        StructuredTool.from_function(func=record_poc_result, name="record_poc_result", description="Attach trusted exec_ids from run_in_container and record PoC outcome for an assigned finding."),
         StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish PoC execution for all assigned findings."),
     ]
     poc_session = AgentSession(
@@ -452,22 +601,36 @@ async def _run_validate_async(
 
     # 3. Fresh, context-isolated ValidationVerifier
     def submit_validation_verdict(finding_id: str, verdict: str, rationale: str) -> dict[str, Any]:
+        fid = finding_id.strip()
+        if fid not in allowed_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this verifier"}
         clean = verdict.strip().lower()
         if clean not in {"confirmed", "rejected", "inconclusive"}:
             return {"error": f"invalid verdict {verdict!r}; use confirmed, rejected, or inconclusive"}
-        current = workspace.get_finding(finding_id.strip())
+        current = workspace.get_finding(fid)
         if current is None:
-            return {"error": f"unknown finding_id: {finding_id}"}
-        payload = {**(current.get("validation") or {}), "verdict": clean, "verifier_rationale": rationale[:3000]}
-        return workspace.update_validation(
-            finding_id=finding_id.strip(),
-            validation_status=clean,
-            payload=payload,
-        )
+            return {"error": f"unknown finding_id: {fid}"}
+        val_data = dict(current.get("validation") or {})
+        trusted_ids = list(val_data.get("exec_ids") or [])
+        trusted_rows = workspace.get_executions(trusted_ids)
+        if clean in {"confirmed", "rejected"} and not trusted_rows:
+            return {
+                "error": (
+                    f"cannot set terminal verdict {clean!r} without trusted container execution receipts; "
+                    "use 'inconclusive' instead"
+                )
+            }
+        payload = {
+            **val_data,
+            "verdict": clean,
+            "verifier_rationale": rationale[:3000],
+            "verified_content_hash": current.get("content_hash", ""),
+        }
+        return workspace.update_validation(finding_id=fid, validation_status=clean, payload=payload)
 
     ver_tools = [
         *FsToolbox(repository, cache=read_cache).langchain_tools(),
-        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect a finding and its recorded PoC output."),
+        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect an assigned finding and its trusted container execution receipts."),
         StructuredTool.from_function(func=submit_validation_verdict, name="submit_validation_verdict", description="Submit the independent final validation verdict (confirmed, rejected, inconclusive)."),
         StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish verification once all findings have verdicts."),
     ]
@@ -518,6 +681,10 @@ async def _run_validate_async(
     return status, f"validate {status}: {terminal}/{len(selected)} terminal", env_state, sessions_snap
 
 
+def _overall_status(state: RunState) -> str:
+    return compute_overall_status(state)
+
+
 def run_environment(run_file: Path, *, rebuild: bool = False) -> RunState:
     """Standalone CLI helper for `yasa-vulnagent environment`."""
     resolved = run_file.expanduser().resolve()
@@ -530,7 +697,9 @@ def run_environment(run_file: Path, *, rebuild: bool = False) -> RunState:
         artifact_dir.mkdir(parents=True, exist_ok=True)
         usage = UsageRecorder(settings.usage_price_table)
         ctx = RunContext(settings=settings, progress=session.progress, usage=usage)
-        model = build_chat_model(ctx, stage_label="validate.env", timeout=settings.llm.request_timeout, error_cls=RuntimeError)
+        model = build_chat_model(
+            ctx, stage_label="validate.env", timeout=settings.llm.request_timeout, error_cls=RuntimeError
+        )
         docker = DockerRuntime(
             docker_bin=settings.docker.docker_bin,
             mirror=settings.docker.docker_mirror,
@@ -543,6 +712,7 @@ def run_environment(run_file: Path, *, rebuild: bool = False) -> RunState:
             env_state, _ = run_coroutine(
                 _prepare_environment(
                     repository=repository,
+                    run_id=str(state.get("run_id") or "run"),
                     artifact_dir=artifact_dir,
                     env_mode="build" if rebuild else "auto",
                     context=ctx,
@@ -556,7 +726,9 @@ def run_environment(run_file: Path, *, rebuild: bool = False) -> RunState:
                     semaphore=asyncio.Semaphore(settings.agent.max_concurrency),
                 )
             )
-            return {**state, "environment": env_state}
+            merged: RunState = {**state, "environment": env_state}
+            save_state(merged)
+            return merged
         finally:
             workspace.close()
     except Exception as error:
@@ -584,11 +756,22 @@ def run_validate(
     }
     session = start_run_logging(resolved)
     try:
+        settings = load_settings()
+        usage = UsageRecorder(
+            settings.usage_price_table,
+            max_tokens=settings.budget.max_total_tokens,
+            max_cost=settings.budget.max_total_cost,
+        )
         update = run_stage(
             state,
-            runtime=Runtime(context=RunContext(settings=load_settings(), progress=session.progress)),
+            runtime=Runtime(context=RunContext(settings=settings, progress=session.progress, usage=usage)),
         )
-        return {**state, **update}
+        merged: RunState = {**state, **update}
+        merged["status"] = _overall_status(merged)
+        merged["finished_at"] = utc_now()
+        merged["usage"] = usage.snapshot()["totals"]
+        save_state(merged)
+        return merged
     except Exception as error:
         mark_failed(state, error)
         raise

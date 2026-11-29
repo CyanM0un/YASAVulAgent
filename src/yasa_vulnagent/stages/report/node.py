@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -22,8 +23,8 @@ from ...agent.usage import UsageRecorder
 from ...agent.workspace import WorkspaceStore
 from ...config import load_settings
 from ...observability import start_run_logging, trace_node
-from ...storage import load_state, mark_failed, utc_now
-from ...workflow.state import RunContext, RunState
+from ...storage import load_state, mark_failed, save_state, utc_now
+from ...workflow.state import RunContext, RunState, compute_overall_status
 from ..common import record_stage
 from . import cvss as cvss_calc
 from . import routes as route_scanner
@@ -40,11 +41,60 @@ def _workspace_path(state: RunState) -> Path:
     return Path(state["stages_dir"]).parent / "workspace.sqlite"
 
 
-def _select_confirmed(workspace: WorkspaceStore, explicit_ids: list[str] | None = None) -> list[dict[str, Any]]:
+def _body_sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _validate_completed_or_partial(state: RunState) -> bool:
+    recs = [item for item in state.get("stages", []) if item.get("name") == "validate"]
+    return bool(recs and recs[-1].get("status") in {"complete", "partial"})
+
+
+def _is_eligible_for_report(finding: dict[str, Any]) -> bool:
+    return (
+        finding.get("status") in {"confirmed", "needs_validation"}
+        and finding.get("validation_status") == "confirmed"
+    )
+
+
+def _select_confirmed(
+    workspace: WorkspaceStore, explicit_ids: list[str] | None = None
+) -> tuple[list[dict[str, Any]], list[str]]:
     if explicit_ids:
-        items = [workspace.get_finding(fid) for fid in explicit_ids]
-        return [f for f in items if f is not None and f["validation_status"] == "confirmed"]
-    return workspace.list_findings(validation_status="confirmed")
+        selected: list[dict[str, Any]] = []
+        missing: list[str] = []
+        for fid in explicit_ids:
+            item = workspace.get_finding(fid)
+            if item is None or not _is_eligible_for_report(item):
+                missing.append(fid)
+            else:
+                selected.append(item)
+        return selected, missing
+    items = [f for f in workspace.list_findings(validation_status="confirmed") if _is_eligible_for_report(f)]
+    return items, []
+
+
+def _is_advisory_approved(adv: dict[str, Any]) -> bool:
+    body = str(adv.get("body_markdown") or "").strip()
+    if not body:
+        return False
+    if adv.get("cvss_score") is None:
+        return False
+    if not bool(adv.get("review_approved")):
+        return False
+    current_hash = str(adv.get("body_sha256") or "")
+    approved_hash = str(adv.get("approved_body_sha256") or "")
+    return bool(current_hash and current_hash == approved_hash)
+
+
+def _clear_markdown_dir(directory: Path) -> None:
+    if not directory.is_dir():
+        return
+    for item in directory.glob("*.md"):
+        try:
+            item.unlink()
+        except OSError:
+            pass
 
 
 @trace_node("workflow.report")
@@ -57,7 +107,9 @@ def run_stage(
     started_at = utc_now()
     artifact_dir = Path(state["stages_dir"]) / "report"
     submissions_dir = artifact_dir / "submissions"
+    drafts_dir = artifact_dir / "drafts"
     submissions_dir.mkdir(parents=True, exist_ok=True)
+    drafts_dir.mkdir(parents=True, exist_ok=True)
     repository = Path(state["repository"]).expanduser().resolve()
 
     running = record_stage(
@@ -78,16 +130,18 @@ def run_stage(
     workspace = WorkspaceStore(_workspace_path(working_state))
     try:
         explicit_ids = list(working_state.get("report_finding_ids") or [])
-        if working_state.get("report_rerun"):
-            for item in workspace.list_findings():
-                workspace.update_advisory(finding_id=item["finding_id"], advisory={})
+        rerun = bool(working_state.get("report_rerun"))
 
-        confirmed = _select_confirmed(workspace, explicit_ids or None)
-        if not confirmed:
+        # Validate finding selection BEFORE clearing anything on --rerun
+        confirmed, missing_ids = _select_confirmed(workspace, explicit_ids or None)
+        if missing_ids:
             status = "blocked"
-            message = "no confirmed validation results available for reporting"
+            message = f"requested finding IDs are missing or not confirmed: {', '.join(missing_ids)}"
             report_file = artifact_dir / "report.json"
-            atomic_write_json(report_file, {"status": status, "stop_reason": "report_input", "items": []})
+            atomic_write_json(
+                report_file,
+                {"status": status, "stop_reason": "invalid_finding_ids", "missing_ids": missing_ids, "items": []},
+            )
             usage.write(artifact_dir / "usage.json", stage_prefix="report")
             upd = record_stage(
                 "report",
@@ -95,15 +149,45 @@ def run_stage(
                 status=status,
                 message=message,
                 started_at=started_at,
-                details={"report_file": str(report_file), "stop_reason": "report_input"},
+                details={"report_file": str(report_file), "stop_reason": "invalid_finding_ids"},
             )
             return {**upd, "report": {"status": status, "report_file": str(report_file)}}
 
+        if not confirmed:
+            upstream_ok = _validate_completed_or_partial(working_state)
+            status = "complete" if upstream_ok else "blocked"
+            reason = "no_confirmed_findings" if upstream_ok else "report_input"
+            message = (
+                "no confirmed findings to report"
+                if upstream_ok
+                else "report requires completed validation results"
+            )
+            report_file = artifact_dir / "report.json"
+            atomic_write_json(report_file, {"status": status, "stop_reason": reason, "items": []})
+            usage.write(artifact_dir / "usage.json", stage_prefix="report")
+            upd = record_stage(
+                "report",
+                working_state,
+                status=status,
+                message=message,
+                started_at=started_at,
+                details={"report_file": str(report_file), "stop_reason": reason},
+            )
+            return {**upd, "report": {"status": status, "report_file": str(report_file)}}
+
+        if rerun:
+            _clear_markdown_dir(submissions_dir)
+            _clear_markdown_dir(drafts_dir)
+            for item in confirmed:
+                workspace.update_advisory(finding_id=item["finding_id"], advisory={})
+
         route_scan = route_scanner.scan(repository)
-        selected_route = dict(route_scan.get("default_route") or {})
-        candidates = route_scan.get("candidates") or []
-        if candidates:
-            selected_route = {**selected_route, **candidates[0]}
+        # Keep unconfirmed candidates strictly as default/candidate instead of blindly claiming confirmed
+        selected_route = route_scanner.selection(
+            dict(route_scan.get("default_route") or {}),
+            route_scan,
+            language=settings.report_language,
+        )
         workspace.set_kv("disclosure_route", selected_route)
 
         status, sessions_snap = run_coroutine(
@@ -118,21 +202,33 @@ def run_stage(
             )
         )
 
+        # Export cleanly: only approved + hash-bound advisories land in submissions/; unapproved go to drafts/
+        _clear_markdown_dir(submissions_dir)
+        _clear_markdown_dir(drafts_dir)
         exported_items: list[dict[str, Any]] = []
+        route_label = (
+            f"{selected_route.get('kind', 'unknown')} "
+            f"[status={selected_route.get('status', 'default')}] "
+            f"({selected_route.get('submission_url') or selected_route.get('recipient') or 'local'})"
+        )
         summary_lines = [
             f"# Vulnerability Report Summary ({repository.name})",
             "",
-            f"- **Disclosure Route**: `{selected_route.get('kind', 'unknown')}` ({selected_route.get('submission_url') or selected_route.get('recipient') or 'local'})",
+            f"- **Disclosure Route**: `{route_label}`",
             f"- **Total Confirmed Findings**: {len(confirmed)}",
             "",
         ]
         for item in confirmed:
             fresh = workspace.get_finding(item["finding_id"]) or item
             adv = fresh.get("advisory") or {}
-            body = redact_secrets(str(adv.get("body_markdown") or ""))
+            body = redact_secrets(str(adv.get("body_markdown") or "")).strip()
+            approved = _is_advisory_approved(adv)
             sub_path = submissions_dir / f"{fresh['finding_id']}.md"
-            if body:
+            draft_path = drafts_dir / f"{fresh['finding_id']}.md"
+            if body and approved:
                 sub_path.write_text(body + "\n", encoding="utf-8")
+            elif body:
+                draft_path.write_text(body + "\n", encoding="utf-8")
             exported_items.append(
                 {
                     "finding_id": fresh["finding_id"],
@@ -141,14 +237,16 @@ def run_stage(
                     "cvss_vector": adv.get("cvss_vector", ""),
                     "cvss_score": adv.get("cvss_score"),
                     "severity": adv.get("severity") or fresh["severity"],
-                    "approved": bool(adv.get("review_approved")),
+                    "approved": approved,
+                    "body_sha256": adv.get("body_sha256", ""),
                     "review_notes": adv.get("review_notes", ""),
-                    "submission_file": str(sub_path) if body else "",
+                    "submission_file": str(sub_path) if (body and approved) else "",
+                    "draft_file": str(draft_path) if (body and not approved) else "",
                 }
             )
             summary_lines.append(
                 f"- **{fresh['finding_id']}** [{adv.get('severity') or fresh['severity']}] "
-                f"{adv.get('title') or fresh['title']} (CVSS: {adv.get('cvss_score', 'n/a')}, approved={bool(adv.get('review_approved'))})"
+                f"{adv.get('title') or fresh['title']} (CVSS: {adv.get('cvss_score', 'n/a')}, approved={approved})"
             )
 
         summary_file = artifact_dir / "summary.md"
@@ -159,6 +257,7 @@ def run_stage(
             {
                 "status": status,
                 "route": selected_route,
+                "route_candidates": route_scan.get("candidates", [])[:10],
                 "items": exported_items,
                 "sessions": sessions_snap,
                 "usage": usage.snapshot("report")["totals"],
@@ -216,9 +315,13 @@ async def _run_report_async(
     tool_store = ToolResultStore(artifact_dir / "tool-results")
     semaphore = asyncio.Semaphore(settings.agent.max_concurrency)
     deadline = time.monotonic() + settings.stage_timeout_for("report")
+    allowed_ids = {f["finding_id"] for f in confirmed}
 
     def get_finding_detail(finding_id: str) -> dict[str, Any]:
-        return workspace.get_finding(finding_id.strip()) or {"error": f"unknown finding_id: {finding_id}"}
+        fid = finding_id.strip()
+        if fid not in allowed_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this report run"}
+        return workspace.get_finding(fid) or {"error": f"unknown finding_id: {fid}"}
 
     def calculate_cvss(vector: str, version: str = "3.1") -> dict[str, Any]:
         score = cvss_calc.base_score(version.strip(), vector.strip())
@@ -233,28 +336,46 @@ async def _run_report_async(
         body_markdown: str,
         cvss_version: str = "3.1",
     ) -> dict[str, Any]:
+        fid = finding_id.strip()
+        if fid not in allowed_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this report run"}
         score = cvss_calc.base_score(cvss_version.strip(), cvss_vector.strip())
-        sev = cvss_calc.severity(score) if score is not None else "medium"
+        if score is None:
+            return {"error": f"invalid CVSS {cvss_version} vector {cvss_vector!r}; call calculate_cvss first"}
+        clean_body = redact_secrets(body_markdown.strip())
+        if len(clean_body) < 40 or "#" not in clean_body:
+            return {
+                "error": (
+                    "advisory body_markdown must be structured Markdown with headings and concrete evidence "
+                    "(at least 40 characters)"
+                )
+            }
+        finding = workspace.get_finding(fid) or {}
+        body_hash = _body_sha256(clean_body)
         advisory = {
-            "title": title.strip()[:200],
+            "title": title.strip()[:200] or str(finding.get("title", "")),
             "cvss_version": cvss_version.strip(),
             "cvss_vector": cvss_vector.strip(),
             "cvss_score": score,
-            "severity": sev,
-            "body_markdown": redact_secrets(body_markdown.strip()),
+            "severity": cvss_calc.severity(score),
+            "body_markdown": clean_body,
+            "body_sha256": body_hash,
+            "finding_content_hash": finding.get("content_hash", ""),
             "review_approved": False,
+            "approved_body_sha256": "",
             "review_notes": "",
         }
-        return workspace.update_advisory(finding_id=finding_id.strip(), advisory=advisory)
+        saved = workspace.update_advisory(finding_id=fid, advisory=advisory)
+        return {**saved, "cvss_score": score, "severity": advisory["severity"], "body_sha256": body_hash}
 
     def agent_finish(summary: str) -> dict[str, Any]:
         return {"status": "finished", "summary": summary.strip()}
 
     # 1. Long-lived ReportAgent
     reporter_tools = [
-        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect full evidence for a confirmed finding."),
+        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect full evidence for an assigned confirmed finding."),
         StructuredTool.from_function(func=calculate_cvss, name="calculate_cvss", description="Validate a CVSS 3.1 or 4.0 vector and compute base score + severity."),
-        StructuredTool.from_function(func=save_advisory_draft, name="save_advisory_draft", description="Save a five-section local advisory draft for a finding."),
+        StructuredTool.from_function(func=save_advisory_draft, name="save_advisory_draft", description="Save a validated, structured Markdown advisory draft for an assigned finding."),
         StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish drafting advisories."),
     ]
     reporter = AgentSession(
@@ -301,20 +422,33 @@ async def _run_report_async(
     revisions_needed: list[dict[str, str]] = []
 
     def submit_advisory_review(finding_id: str, approved: bool, notes: str = "") -> dict[str, Any]:
-        current = workspace.get_finding(finding_id.strip())
+        fid = finding_id.strip()
+        if fid not in allowed_ids:
+            return {"error": f"finding_id {fid!r} is not assigned to this reviewer"}
+        current = workspace.get_finding(fid)
         if current is None:
-            return {"error": f"unknown finding_id: {finding_id}"}
+            return {"error": f"unknown finding_id: {fid}"}
         adv = dict(current.get("advisory") or {})
-        adv["review_approved"] = bool(approved)
+        body = str(adv.get("body_markdown") or "").strip()
+        body_hash = str(adv.get("body_sha256") or "")
+        if approved:
+            if not body or not body_hash:
+                return {"error": "cannot approve: no valid advisory draft has been saved for this finding"}
+            if adv.get("cvss_score") is None:
+                return {"error": "cannot approve: advisory is missing a valid computed CVSS score"}
+            adv["review_approved"] = True
+            adv["approved_body_sha256"] = body_hash
+        else:
+            adv["review_approved"] = False
+            adv["approved_body_sha256"] = ""
+            revisions_needed.append({"finding_id": fid, "notes": notes.strip()[:2000]})
         adv["review_notes"] = notes.strip()[:2000]
-        if not approved:
-            revisions_needed.append({"finding_id": finding_id.strip(), "notes": adv["review_notes"]})
-        return workspace.update_advisory(finding_id=finding_id.strip(), advisory=adv)
+        return workspace.update_advisory(finding_id=fid, advisory=adv)
 
     reviewer_tools = [
-        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect a finding's evidence and drafted advisory."),
+        StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect an assigned finding's evidence and drafted advisory."),
         StructuredTool.from_function(func=calculate_cvss, name="calculate_cvss", description="Independently recalculate CVSS score from vector."),
-        StructuredTool.from_function(func=submit_advisory_review, name="submit_advisory_review", description="Approve or request revision for a drafted advisory."),
+        StructuredTool.from_function(func=submit_advisory_review, name="submit_advisory_review", description="Approve (bound to draft hash) or request revision for a drafted advisory."),
         StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish reviewing all drafted advisories."),
     ]
     reviewer = AgentSession(
@@ -348,7 +482,6 @@ async def _run_report_async(
         finalize_on_exhaustion=True,
     )
 
-    # Optional warm-session revision round (reusing reporter & reviewer cache!) if any draft was rejected
     if revisions_needed and time.monotonic() < deadline and not usage.exceeded():
         await reporter.run_turn(
             json.dumps(
@@ -384,10 +517,14 @@ async def _run_report_async(
     approved = sum(
         1
         for f in confirmed
-        if bool(((workspace.get_finding(f["finding_id"]) or {}).get("advisory") or {}).get("review_approved"))
+        if _is_advisory_approved((workspace.get_finding(f["finding_id"]) or {}).get("advisory") or {})
     )
     status = "complete" if approved == len(confirmed) else "partial"
     return status, snaps
+
+
+def _overall_status(state: RunState) -> str:
+    return compute_overall_status(state)
 
 
 def run_report(
@@ -406,11 +543,22 @@ def run_report(
     }
     session = start_run_logging(resolved)
     try:
+        settings = load_settings()
+        usage = UsageRecorder(
+            settings.usage_price_table,
+            max_tokens=settings.budget.max_total_tokens,
+            max_cost=settings.budget.max_total_cost,
+        )
         update = run_stage(
             state,
-            runtime=Runtime(context=RunContext(settings=load_settings(), progress=session.progress)),
+            runtime=Runtime(context=RunContext(settings=settings, progress=session.progress, usage=usage)),
         )
-        return {**state, **update}
+        merged: RunState = {**state, **update}
+        merged["status"] = _overall_status(merged)
+        merged["finished_at"] = utc_now()
+        merged["usage"] = usage.snapshot()["totals"]
+        save_state(merged)
+        return merged
     except Exception as error:
         mark_failed(state, error)
         raise

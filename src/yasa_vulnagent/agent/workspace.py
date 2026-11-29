@@ -1,4 +1,4 @@
-"""Unified run-scoped SQLite workspace for all five V2 stages."""
+"""Unified run-scoped SQLite workspace for all five workflow stages."""
 
 from __future__ import annotations
 
@@ -11,8 +11,42 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .toolboxes.shell import redact_secrets
+
 
 logger = logging.getLogger(__name__)
+
+
+def _finding_content_hash(
+    *,
+    title: str,
+    cwe_id: str,
+    category: str,
+    severity: str,
+    file_path: str,
+    line_start: int,
+    line_end: int,
+    source_sink: list[str],
+    evidence_refs: list[str],
+    description: str,
+) -> str:
+    payload = json.dumps(
+        {
+            "title": title,
+            "cwe_id": cwe_id,
+            "category": category,
+            "severity": severity,
+            "file_path": file_path,
+            "line_start": int(line_start),
+            "line_end": int(line_end),
+            "source_sink": list(source_sink),
+            "evidence_refs": list(evidence_refs),
+            "description": description,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
 
 def _utc_now() -> str:
@@ -115,9 +149,21 @@ class WorkspaceStore:
                     validation_status TEXT NOT NULL DEFAULT 'not_run',
                     validation_json TEXT NOT NULL DEFAULT '{}',
                     advisory_json TEXT NOT NULL DEFAULT '{}',
+                    content_hash TEXT NOT NULL DEFAULT '',
                     session_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS executions (
+                    exec_id TEXT PRIMARY KEY,
+                    stage TEXT NOT NULL,
+                    image_tag TEXT NOT NULL,
+                    command TEXT NOT NULL,
+                    returncode INTEGER NOT NULL,
+                    ok INTEGER NOT NULL,
+                    output TEXT NOT NULL,
+                    created_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS notes (
@@ -392,44 +438,100 @@ class WorkspaceStore:
         session_id: str = "",
     ) -> dict[str, Any]:
         finding_id = _stable_id("finding", cwe_id, file_path, str(line_start), title[:60])
+        content_hash = _finding_content_hash(
+            title=title,
+            cwe_id=cwe_id,
+            category=category,
+            severity=severity,
+            file_path=file_path,
+            line_start=line_start,
+            line_end=line_end,
+            source_sink=source_sink,
+            evidence_refs=evidence_refs,
+            description=description,
+        )
         now = _utc_now()
+        invalidated = False
+        effective_status = "candidate"
         with self._lock:
-            self._conn.execute(
-                """
-                INSERT INTO findings(
-                    finding_id, title, cwe_id, category, severity, entry_id,
-                    file_path, line_start, line_end, source_sink_json, evidence_json,
-                    description, status, session_id, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate', ?, ?, ?)
-                ON CONFLICT(finding_id) DO UPDATE SET
-                    title=excluded.title,
-                    severity=excluded.severity,
-                    source_sink_json=excluded.source_sink_json,
-                    evidence_json=excluded.evidence_json,
-                    description=excluded.description,
-                    updated_at=excluded.updated_at
-                """,
-                (
-                    finding_id,
-                    title,
-                    cwe_id,
-                    category,
-                    severity,
-                    entry_id,
-                    file_path,
-                    int(line_start),
-                    int(line_end),
-                    json.dumps(list(source_sink), ensure_ascii=False),
-                    json.dumps(list(evidence_refs), ensure_ascii=False),
-                    description,
-                    session_id,
-                    now,
-                    now,
-                ),
-            )
+            existing = self._conn.execute(
+                "SELECT status, content_hash FROM findings WHERE finding_id = ?", (finding_id,)
+            ).fetchone()
+            if existing is None:
+                self._conn.execute(
+                    """
+                    INSERT INTO findings(
+                        finding_id, title, cwe_id, category, severity, entry_id,
+                        file_path, line_start, line_end, source_sink_json, evidence_json,
+                        description, status, content_hash, session_id, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate', ?, ?, ?, ?)
+                    """,
+                    (
+                        finding_id,
+                        title,
+                        cwe_id,
+                        category,
+                        severity,
+                        entry_id,
+                        file_path,
+                        int(line_start),
+                        int(line_end),
+                        json.dumps(list(source_sink), ensure_ascii=False),
+                        json.dumps(list(evidence_refs), ensure_ascii=False),
+                        description,
+                        content_hash,
+                        session_id,
+                        now,
+                        now,
+                    ),
+                )
+            elif str(existing["content_hash"]) != content_hash:
+                # Evidence/content changed: invalidate downstream verdicts, validations, and advisories
+                invalidated = str(existing["status"]) != "candidate"
+                effective_status = "candidate"
+                self._conn.execute(
+                    """
+                    UPDATE findings SET
+                        title = ?,
+                        category = ?,
+                        severity = ?,
+                        entry_id = ?,
+                        line_end = ?,
+                        source_sink_json = ?,
+                        evidence_json = ?,
+                        description = ?,
+                        status = 'candidate',
+                        static_verdict = '',
+                        static_confidence = '',
+                        static_rationale = '',
+                        counterevidence = '',
+                        needs_dynamic_validation = 0,
+                        validation_status = 'not_run',
+                        validation_json = '{}',
+                        advisory_json = '{}',
+                        content_hash = ?,
+                        updated_at = ?
+                    WHERE finding_id = ?
+                    """,
+                    (
+                        title,
+                        category,
+                        severity,
+                        entry_id,
+                        int(line_end),
+                        json.dumps(list(source_sink), ensure_ascii=False),
+                        json.dumps(list(evidence_refs), ensure_ascii=False),
+                        description,
+                        content_hash,
+                        now,
+                        finding_id,
+                    ),
+                )
+            else:
+                effective_status = str(existing["status"])
             self._conn.commit()
         logger.info(
-            "workspace finding_recorded id=%s cwe=%s severity=%s location=%s:%s-%s title=%s session=%s",
+            "workspace finding_recorded id=%s cwe=%s severity=%s location=%s:%s-%s title=%s session=%s status=%s",
             finding_id,
             cwe_id,
             severity,
@@ -438,8 +540,16 @@ class WorkspaceStore:
             line_end,
             title[:80],
             session_id,
+            effective_status,
         )
-        return {"finding_id": finding_id, "status": "candidate", "cwe_id": cwe_id, "file_path": file_path}
+        return {
+            "finding_id": finding_id,
+            "status": effective_status,
+            "content_hash": content_hash,
+            "invalidated_previous": invalidated,
+            "cwe_id": cwe_id,
+            "file_path": file_path,
+        }
 
     def submit_static_verdict(
         self,
@@ -455,29 +565,48 @@ class WorkspaceStore:
             return {"error": f"invalid verdict {verdict!r}; use confirmed, needs_validation, or rejected"}
         now = _utc_now()
         with self._lock:
-            cur = self._conn.execute(
-                """
-                UPDATE findings SET
-                    status = ?,
-                    static_verdict = ?,
-                    static_confidence = ?,
-                    static_rationale = ?,
-                    counterevidence = ?,
-                    needs_dynamic_validation = ?,
-                    updated_at = ?
-                WHERE finding_id = ?
-                """,
-                (
-                    verdict,
-                    verdict,
-                    confidence,
-                    rationale,
-                    counterevidence,
-                    1 if (needs_dynamic_validation or verdict == "needs_validation") else 0,
-                    now,
-                    finding_id,
-                ),
-            )
+            if verdict == "rejected":
+                cur = self._conn.execute(
+                    """
+                    UPDATE findings SET
+                        status = 'rejected',
+                        static_verdict = 'rejected',
+                        static_confidence = ?,
+                        static_rationale = ?,
+                        counterevidence = ?,
+                        needs_dynamic_validation = 0,
+                        validation_status = 'not_run',
+                        validation_json = '{}',
+                        advisory_json = '{}',
+                        updated_at = ?
+                    WHERE finding_id = ?
+                    """,
+                    (confidence, rationale, counterevidence, now, finding_id),
+                )
+            else:
+                cur = self._conn.execute(
+                    """
+                    UPDATE findings SET
+                        status = ?,
+                        static_verdict = ?,
+                        static_confidence = ?,
+                        static_rationale = ?,
+                        counterevidence = ?,
+                        needs_dynamic_validation = ?,
+                        updated_at = ?
+                    WHERE finding_id = ?
+                    """,
+                    (
+                        verdict,
+                        verdict,
+                        confidence,
+                        rationale,
+                        counterevidence,
+                        1 if (needs_dynamic_validation or verdict == "needs_validation") else 0,
+                        now,
+                        finding_id,
+                    ),
+                )
             self._conn.commit()
             if cur.rowcount == 0:
                 return {"error": f"unknown finding_id: {finding_id}"}
@@ -564,6 +693,64 @@ class WorkspaceStore:
             ).fetchall()
         return [_row_to_finding(r) for r in rows]
 
+    # -- Trusted Container Execution Receipts ---------------------------------
+
+    def record_execution(
+        self,
+        *,
+        stage: str,
+        image_tag: str,
+        command: str,
+        returncode: int,
+        ok: bool,
+        output: str,
+    ) -> dict[str, Any]:
+        now = _utc_now()
+        safe_cmd = redact_secrets(command)[:4000]
+        safe_out = redact_secrets(output)[:16_000]
+        with self._lock:
+            count = int(self._conn.execute("SELECT COUNT(*) FROM executions").fetchone()[0])
+            exec_id = f"exec-{count + 1:04d}"
+            self._conn.execute(
+                """
+                INSERT INTO executions(exec_id, stage, image_tag, command, returncode, ok, output, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (exec_id, stage, image_tag, safe_cmd, int(returncode), 1 if ok else 0, safe_out, now),
+            )
+            self._conn.commit()
+        return {
+            "exec_id": exec_id,
+            "ok": bool(ok),
+            "returncode": int(returncode),
+            "command": safe_cmd,
+            "output": safe_out,
+        }
+
+    def get_executions(self, exec_ids: list[str]) -> list[dict[str, Any]]:
+        clean = [str(e).strip() for e in exec_ids if str(e).strip()]
+        if not clean:
+            return []
+        placeholders = ",".join("?" for _ in clean)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM executions WHERE exec_id IN ({placeholders}) ORDER BY exec_id",
+                clean,
+            ).fetchall()
+        return [
+            {
+                "exec_id": r["exec_id"],
+                "stage": r["stage"],
+                "image_tag": r["image_tag"],
+                "command": r["command"],
+                "returncode": r["returncode"],
+                "ok": bool(r["ok"]),
+                "output": r["output"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ]
+
     # -- Shared Notes (FTS5) & Coverage ---------------------------------------
 
     def save_note(
@@ -576,10 +763,11 @@ class WorkspaceStore:
         session_id: str = "",
     ) -> dict[str, Any]:
         now = _utc_now()
+        safe_content = redact_secrets(content)[:4000]
         with self._lock:
             cur = self._conn.execute(
                 "INSERT INTO notes(stage, scope, key, content, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (stage, scope, key, content[:4000], session_id, now),
+                (stage, scope, key, safe_content, session_id, now),
             )
             self._conn.commit()
             note_id = cur.lastrowid
@@ -653,7 +841,8 @@ class WorkspaceStore:
         with self._lock:
             if stage:
                 rows = self._conn.execute(
-                    "SELECT * FROM coverage WHERE stage = ? ORDER BY target", (stage,)
+                    "SELECT * FROM coverage WHERE stage = ? OR stage LIKE ? ORDER BY target",
+                    (stage, f"{stage}.%"),
                 ).fetchall()
             else:
                 rows = self._conn.execute("SELECT * FROM coverage ORDER BY stage, target").fetchall()
@@ -727,6 +916,7 @@ def _row_to_finding(row: sqlite3.Row) -> dict[str, Any]:
         "validation_status": row["validation_status"],
         "validation": json.loads(row["validation_json"] or "{}"),
         "advisory": json.loads(row["advisory_json"] or "{}"),
+        "content_hash": row["content_hash"],
         "session_id": row["session_id"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],

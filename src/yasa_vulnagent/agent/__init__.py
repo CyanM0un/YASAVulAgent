@@ -1,4 +1,4 @@
-"""Shared, stage-agnostic runtime pieces for V2 long-lived agents."""
+"""Shared, stage-agnostic runtime pieces for long-lived agents."""
 
 from .artifacts import ToolResultStore
 from .budget import BudgetStop, TaskBudget

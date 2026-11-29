@@ -132,16 +132,22 @@ class FsToolbox:
         max_output_chars: int = 16_000,
     ) -> None:
         self.repository = repository.expanduser().resolve()
-        self.scope_prefixes = [p.strip().strip("/") for p in (scope_paths or []) if p.strip()]
+        # scope_paths is advisory (task partitioning hint); cross-module reads remain allowed for taint/auth tracing.
         self.cache = cache or ReadCache()
         self.max_output_chars = max(2_000, int(max_output_chars))
 
+    def _within_repo(self, candidate: Path) -> Path | None:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return None
+        if resolved != self.repository and self.repository not in resolved.parents:
+            return None
+        return resolved
+
     def _resolve(self, relative: str) -> Path | None:
         clean = str(relative or ".").strip().lstrip("/")
-        candidate = (self.repository / clean).resolve()
-        if candidate != self.repository and self.repository not in candidate.parents:
-            return None
-        return candidate
+        return self._within_repo(self.repository / clean)
 
     def list_directory(self, path: str = ".", max_entries: int = 100) -> dict[str, Any]:
         target = self._resolve(path)
@@ -151,6 +157,8 @@ class FsToolbox:
         files: list[str] = []
         for entry in sorted(target.iterdir(), key=lambda p: p.name):
             if entry.name in _IGNORED_DIRS:
+                continue
+            if self._within_repo(entry) is None:
                 continue
             rel = str(entry.relative_to(self.repository))
             if entry.is_dir():
@@ -169,12 +177,17 @@ class FsToolbox:
         scanned = 0
         cap = max(1, min(300, int(limit)))
         for root, dirnames, filenames in os.walk(base):
-            dirnames[:] = sorted(d for d in dirnames if d not in _IGNORED_DIRS)
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in _IGNORED_DIRS and self._within_repo(Path(root) / d) is not None
+            )
             for fname in sorted(filenames):
+                fpath = Path(root) / fname
+                if self._within_repo(fpath) is None:
+                    continue
                 scanned += 1
                 if scanned > _MAX_SCAN_FILES:
                     return {"pattern": pattern, "matches": matches, "truncated": True}
-                rel = str((Path(root) / fname).relative_to(self.repository))
+                rel = str(fpath.relative_to(self.repository))
                 if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(fname, pattern):
                     matches.append(rel)
                     if len(matches) >= cap:
@@ -200,7 +213,10 @@ class FsToolbox:
 
         hits: list[dict[str, Any]] = []
         cap = max(1, min(100, int(limit)))
-        files = [base] if base.is_file() else self._iter_text_files(base)
+        if base.is_file():
+            files, scan_truncated = [base], False
+        else:
+            files, scan_truncated = self._iter_text_files(base)
         for fpath in files:
             try:
                 lines = self.cache.read_lines(fpath)
@@ -212,7 +228,7 @@ class FsToolbox:
                     hits.append({"path": rel, "line": lineno, "text": line.strip()[:220]})
                     if len(hits) >= cap:
                         return {"query": query, "hits": hits, "truncated": True}
-        return {"query": query, "hits": hits, "truncated": False}
+        return {"query": query, "hits": hits, "truncated": scan_truncated}
 
     def read_file(self, path: str, start_line: int = 1, end_line: int = 160) -> dict[str, Any]:
         target = self._resolve(path)
@@ -223,36 +239,68 @@ class FsToolbox:
         except OSError as exc:
             return {"error": f"cannot read file {path}: {exc}"}
         total = len(lines)
-        s = max(1, int(start_line))
-        e = min(total, max(s, int(end_line)))
-        # Cap single read to 250 lines
-        e = min(e, s + 249)
-        rendered = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(s, e + 1))
+        if total == 0:
+            rel = str(target.relative_to(self.repository))
+            return {
+                "path": rel,
+                "start_line": 1,
+                "end_line": 0,
+                "total_lines": 0,
+                "next_line": None,
+                "truncated": False,
+                "text": "",
+            }
+        s = min(total, max(1, int(start_line)))
+        requested_end = min(total, max(s, int(end_line)), s + 249)
+        rendered_lines: list[str] = []
+        char_count = 0
+        actual_end = s - 1
+        truncated_by_chars = False
+        for idx in range(s, requested_end + 1):
+            entry = f"{idx}: {lines[idx - 1]}"
+            added = len(entry) + (1 if rendered_lines else 0)
+            if rendered_lines and char_count + added > self.max_output_chars:
+                truncated_by_chars = True
+                break
+            if not rendered_lines and len(entry) > self.max_output_chars:
+                rendered_lines.append(entry[: self.max_output_chars])
+                actual_end = idx
+                truncated_by_chars = True
+                break
+            rendered_lines.append(entry)
+            char_count += added
+            actual_end = idx
         rel = str(target.relative_to(self.repository))
         return {
             "path": rel,
             "start_line": s,
-            "end_line": e,
+            "end_line": actual_end,
             "total_lines": total,
-            "next_line": e + 1 if e < total else None,
-            "text": rendered[: self.max_output_chars],
+            "next_line": actual_end + 1 if actual_end < total else None,
+            "truncated": truncated_by_chars or actual_end < requested_end,
+            "text": "\n".join(rendered_lines),
         }
 
-    def _iter_text_files(self, base: Path) -> list[Path]:
+    def _iter_text_files(self, base: Path) -> tuple[list[Path], bool]:
         result: list[Path] = []
         for root, dirnames, filenames in os.walk(base):
-            dirnames[:] = sorted(d for d in dirnames if d not in _IGNORED_DIRS)
+            dirnames[:] = sorted(
+                d for d in dirnames if d not in _IGNORED_DIRS and self._within_repo(Path(root) / d) is not None
+            )
             for fname in sorted(filenames):
                 fpath = Path(root) / fname
+                resolved = self._within_repo(fpath)
+                if resolved is None or not resolved.is_file():
+                    continue
                 try:
-                    if fpath.stat().st_size > _MAX_FILE_BYTES:
+                    if resolved.stat().st_size > _MAX_FILE_BYTES:
                         continue
                 except OSError:
                     continue
                 result.append(fpath)
                 if len(result) >= _MAX_SCAN_FILES:
-                    return result
-        return result
+                    return result, True
+        return result, False
 
     def langchain_tools(self) -> list[StructuredTool]:
         return [

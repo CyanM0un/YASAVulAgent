@@ -46,13 +46,31 @@ def _doc_priority(rel_path: str) -> tuple[int, str]:
     return (9, rel_path)
 
 
+def _within_repo(repo: Path, candidate: Path) -> Path | None:
+    try:
+        resolved = candidate.resolve()
+    except OSError:
+        return None
+    if resolved != repo and repo not in resolved.parents:
+        return None
+    return resolved
+
+
 def scan_candidate_documents(repository: Path, *, limit: int = 40) -> list[dict[str, Any]]:
     repo = repository.expanduser().resolve()
     candidates: list[tuple[tuple[int, str], dict[str, Any]]] = []
     for root, dirnames, filenames in os.walk(repo):
-        dirnames[:] = sorted(d for d in dirnames if d not in _IGNORED_DIRS)
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _IGNORED_DIRS
+            and _within_repo(repo, Path(root) / d) is not None
+        )
         for fname in sorted(filenames):
             fpath = Path(root) / fname
+            resolved = _within_repo(repo, fpath)
+            if resolved is None or not resolved.is_file():
+                continue
             rel = str(fpath.relative_to(repo))
             lower = rel.lower()
             is_doc = (

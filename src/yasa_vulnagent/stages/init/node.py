@@ -269,12 +269,28 @@ async def _run_init_agent(
     snap = session.snapshot()
     workspace.upsert_session(snap)
 
+    overview_structured = bool(finished.get("overview_markdown"))
     overview = finished.get("overview_markdown") or result.content.strip()
+    gaps: list[str] = []
     if not overview:
         overview = _deterministic_overview(repository, candidate_docs, candidate_commits, "no agent overview")
-        return overview, "partial", "init finished with fallback overview", snap
-    status = "complete" if result.stop_reason in {"finish_tool", "complete"} else "partial"
-    return overview, status, f"init completed ({len(workspace.list_documents())} doc notes)", snap
+        gaps.append("agent produced no overview; fell back to deterministic summary")
+        return overview, "partial", "init finished with fallback overview", {**snap, "gaps": gaps, "overview_source": "fallback"}
+    if not overview_structured:
+        gaps.append("finish_init tool was not called; overview is free-text output")
+    if result.tool_calls == 0:
+        gaps.append("init agent made zero tool calls")
+    status = (
+        "complete"
+        if (result.stop_reason == "finish_tool" and overview_structured and result.tool_calls > 0)
+        else "partial"
+    )
+    return (
+        overview,
+        status,
+        f"init {status} ({len(workspace.list_documents())} doc notes)",
+        {**snap, "gaps": gaps, "overview_source": "finish_init" if overview_structured else "free_text"},
+    )
 
 
 def _deterministic_overview(

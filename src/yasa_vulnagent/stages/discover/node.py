@@ -335,9 +335,27 @@ async def _run_discover_async(
         workspace.upsert_session(root_session.snapshot())
 
     summary = finished.get("summary") or result.content.strip() or "discover completed"
-    status = "complete" if result.stop_reason in {"finish_tool", "complete"} else "partial"
-    count = len(workspace.list_entries())
-    return status, f"discover {status} ({count} entries)", summary, coordinator.list_agents()
+    agents = coordinator.list_agents()
+    entries = workspace.list_entries()
+    coverage = workspace.list_coverage(stage="discover")
+    failed_workers = [a["session_id"] for a in agents if a.get("status") == "failed" or a.get("error")]
+    total_tool_calls = sum(int(a.get("tool_calls", 0)) for a in agents)
+    gaps: list[str] = []
+    if result.stop_reason != "finish_tool":
+        gaps.append(f"discover root did not call finish_discover (stop_reason={result.stop_reason})")
+    if failed_workers:
+        gaps.append(f"failed workers: {', '.join(failed_workers)}")
+    if total_tool_calls == 0:
+        gaps.append("no tools were executed during discover")
+    if not entries and not coverage:
+        gaps.append("no entries and no coverage records were recorded")
+    status = "complete" if not gaps else "partial"
+    return (
+        status,
+        f"discover {status} ({len(entries)} entries, {len(coverage)} coverage)",
+        summary if not gaps else f"{summary}\nGaps: {'; '.join(gaps)}",
+        agents,
+    )
 
 
 class _NullAsyncContext:

@@ -14,18 +14,25 @@ from ..stages.report.node import run_report
 from ..stages.validate.node import run_environment, run_validate
 from ..storage import create_run, load_state, mark_failed, save_state, utc_now
 from .graph import build_graph
-from .state import RunContext, RunState
+from .state import RunContext, RunState, compute_overall_status
 
 
 def _overall_status(state: RunState) -> str:
-    statuses = [str(item.get("status", "")) for item in state.get("stages", [])]
-    if any(s == "failed" for s in statuses):
-        return "failed"
-    if any(s == "blocked" for s in statuses):
-        return "blocked"
-    if any(s == "partial" for s in statuses):
-        return "partial"
-    return "complete"
+    return compute_overall_status(state)
+
+
+def _persist_standalone(
+    state: RunState,
+    update: dict[str, object],
+    usage: UsageRecorder | None = None,
+) -> RunState:
+    merged: RunState = {**state, **update}
+    merged["status"] = _overall_status(merged)
+    merged["finished_at"] = utc_now()
+    if usage is not None:
+        merged["usage"] = usage.snapshot()["totals"]
+    save_state(merged)
+    return merged
 
 
 def run(
@@ -122,11 +129,12 @@ def run_discover(run_file: Path) -> RunState:
             state,
             runtime=Runtime(context=RunContext(settings=settings, progress=session.progress, usage=usage)),
         )
+        final_state = _persist_standalone(state, update, usage)
         session.progress.finish(
             "workflow.discover_resume",
             status=str(update.get("discover", {}).get("status", "partial")),
         )
-        return {**state, **update}
+        return final_state
     except Exception as error:
         session.progress.finish("workflow.discover_resume", status="failed", error_type=type(error).__name__)
         try:
@@ -166,11 +174,12 @@ def run_audit(run_file: Path, mode: str | None = None) -> RunState:
             state,
             runtime=Runtime(context=RunContext(settings=settings, progress=session.progress, usage=usage)),
         )
+        final_state = _persist_standalone(state, update, usage)
         session.progress.finish(
             "workflow.audit_resume",
             status=str(update.get("audit", {}).get("status", "partial")),
         )
-        return {**state, **update}
+        return final_state
     except Exception as error:
         session.progress.finish("workflow.audit_resume", status="failed", error_type=type(error).__name__)
         try:
