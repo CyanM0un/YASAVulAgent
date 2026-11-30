@@ -27,6 +27,7 @@ from ...observability import start_run_logging, trace_node
 from ...storage import load_state, mark_failed, save_state, utc_now
 from ...workflow.state import RunContext, RunState, compute_overall_status
 from ..common import record_stage
+from ..init.scanner import scan_repo_profile
 from .docker_env import DockerRuntime, git_head
 
 
@@ -406,9 +407,11 @@ async def _prepare_environment(
         "superseded_images_removed": [],
     }
 
+    max_build_attempts = max(1, int(settings.docker.env_max_build_attempts))
+
     def build_docker_image(dockerfile_content: str) -> dict[str, Any]:
-        if env_result["attempts"] >= 3:
-            return {"ok": False, "error": "maximum 3 docker build attempts reached"}
+        if env_result["attempts"] >= max_build_attempts:
+            return {"ok": False, "error": f"maximum {max_build_attempts} docker build attempts reached"}
         previous_image_id = str(env_result.get("image_id") or "")
         env_result["attempts"] += 1
         df_path = env_dir / "Dockerfile"
@@ -481,7 +484,7 @@ async def _prepare_environment(
         StructuredTool.from_function(
             func=build_docker_image,
             name="build_docker_image",
-            description="Write Dockerfile content and build the validation Docker image (max 3 attempts).",
+            description=f"Write Dockerfile content and build the validation Docker image (max {max_build_attempts} attempts).",
         ),
         StructuredTool.from_function(
             func=run_in_container,
@@ -521,11 +524,16 @@ async def _prepare_environment(
         stop_tools=("record_environment_ready", "finish_environment"),
     )
     overview = str(workspace.get_kv("overview_markdown", "") or "")
+    repo_profile = workspace.get_kv("repo_profile")
+    if not isinstance(repo_profile, dict) or not repo_profile:
+        repo_profile = scan_repo_profile(repository)
+        workspace.set_kv("repo_profile", repo_profile)
     prompt = json.dumps(
         {
             "repository": str(repository),
             "image_tag": image_tag,
             "preflight": preflight,
+            "repo_profile": repo_profile,
             "overview_excerpt": overview[:3000],
         },
         ensure_ascii=False,
@@ -536,10 +544,43 @@ async def _prepare_environment(
         task_id="validate-env",
         stage_label="validate.env",
         deadline=deadline,
-        max_rounds=16,
-        max_model_calls=24,
+        max_rounds=max(8, int(settings.docker.env_max_rounds)),
+        max_model_calls=max(12, int(settings.docker.env_max_model_calls)),
         finalize_on_exhaustion=True,
     )
+    # Post-build smoke warm continuation: if the image built cleanly but ran out of rounds
+    # before a smoke command succeeded, grant a short continuation on the same session.
+    smoke_cont_rounds = max(0, int(settings.docker.env_smoke_continuation_rounds))
+    if (
+        smoke_cont_rounds > 0
+        and not env_result.get("ready")
+        and not env_result.get("reason")
+        and env_result.get("last_build_ok")
+        and not env_result.get("smoke_ok")
+        and env_result.get("image_id")
+        and time.monotonic() < deadline - 30
+        and not usage.exceeded()
+    ):
+        logger.info(
+            "validate.env smoke_continuation image_tag=%s prev_stop=%s extra_rounds=%s",
+            image_tag,
+            turn_result.stop_reason,
+            smoke_cont_rounds,
+        )
+        turn_result = await session.run_turn(
+            (
+                f"Docker image '{image_tag}' is ALREADY built and ready for smoke testing. "
+                "Do NOT rebuild unless a missing runtime dependency strictly requires it. "
+                "Fix the smoke command (for PHP/Composer apps, require 'vendor/autoload.php' before loading app classes), "
+                "run `run_in_container` until it exits 0, and immediately call `record_environment_ready`."
+            ),
+            task_id="validate-env-smoke",
+            stage_label="validate.env",
+            deadline=deadline,
+            max_rounds=smoke_cont_rounds,
+            max_model_calls=smoke_cont_rounds + 4,
+            finalize_on_exhaustion=True,
+        )
     if (
         not env_result.get("ready")
         and not env_result.get("reason")
@@ -773,6 +814,7 @@ async def _run_validate_async(
                     "title": f["title"],
                     "cwe_id": f["cwe_id"],
                     "location": f"{f['file_path']}:{f['line_start']}-{f['line_end']}",
+                    **({"repro_hint": f["repro_hint"]} if f.get("repro_hint") else {}),
                 }
                 for f in selected
             ],

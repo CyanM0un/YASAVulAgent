@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -15,12 +17,15 @@ _IGNORED_DIRS = frozenset(
         ".venv",
         "venv",
         "node_modules",
+        "vendor",
+        "third_party",
         "__pycache__",
         ".yasa",
         ".yasa-vulnagent",
         ".codegraph",
         "dist",
         "build",
+        "target",
     }
 )
 _SECURITY_COMMIT_RE = re.compile(
@@ -79,7 +84,19 @@ def scan_candidate_documents(repository: Path, *, limit: int = 40) -> list[dict[
                 or "compose" in fname.lower()
                 or ".env.example" in fname.lower()
                 or lower.startswith(".github/workflows/")
-                or fname.lower() in {"pyproject.toml", "package.json", "go.mod", "cargo.toml", "pom.xml", "makefile"}
+                or fname.lower()
+                in {
+                    "pyproject.toml",
+                    "package.json",
+                    "composer.json",
+                    "go.mod",
+                    "cargo.toml",
+                    "pom.xml",
+                    "build.gradle",
+                    "build.gradle.kts",
+                    "settings.gradle",
+                    "makefile",
+                }
             )
             if not is_doc:
                 continue
@@ -120,3 +137,146 @@ def scan_security_commits(repository: Path, *, limit: int = 25) -> list[dict[str
             if len(matches) >= limit:
                 break
     return matches
+
+
+_SOURCE_EXT_LANG = {
+    ".java": "java",
+    ".php": "php",
+    ".py": "python",
+    ".go": "go",
+    ".js": "javascript",
+    ".ts": "typescript",
+}
+_MANIFEST_NAMES = frozenset(
+    {
+        "composer.json",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "pyproject.toml",
+        "requirements.txt",
+        "go.mod",
+        "package.json",
+        "cargo.toml",
+    }
+)
+_ARCH_DIR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("controllers", re.compile(r"(^|/)(controllers?|handlers?|views?)(/|$)", re.IGNORECASE)),
+    ("routes", re.compile(r"(^|/)(routes?|routers?)(/|$)", re.IGNORECASE)),
+    ("policies_auth", re.compile(r"(^|/)(polic(y|ies)|auth|middleware|security|guards?)(/|$)", re.IGNORECASE)),
+    ("events_broadcast", re.compile(r"(^|/)(events?|broadcast(ing)?|notifications?|listeners?|channels?|sockets?)(/|$)", re.IGNORECASE)),
+    ("jobs_commands", re.compile(r"(^|/)(jobs?|console/commands?|commands?|workers?|cron|tasks?)(/|$)", re.IGNORECASE)),
+    ("overrides", re.compile(r"(^|/)(overrides?|patches|forks?)(/|$)", re.IGNORECASE)),
+)
+
+
+def _extract_runtime_hints(repo: Path, manifests: list[str]) -> dict[str, Any]:
+    hints: dict[str, Any] = {}
+    if "composer.json" in manifests:
+        try:
+            data = json.loads((repo / "composer.json").read_text(encoding="utf-8"))
+            req = data.get("require") or {}
+            php_ver = req.get("php")
+            if php_ver:
+                hints["php_constraint"] = str(php_ver)
+            exts = sorted(k for k in req if str(k).startswith("ext-"))[:20]
+            if exts:
+                hints["php_extensions"] = exts
+            if (repo / "vendor" / "autoload.php").is_file():
+                hints["php_autoloader"] = "vendor/autoload.php"
+                hints["vendor_committed"] = True
+            else:
+                hints["vendor_committed"] = False
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+
+    if "pom.xml" in manifests:
+        try:
+            text = (repo / "pom.xml").read_text(encoding="utf-8", errors="ignore")[:20000]
+            m = re.search(r"<(?:java\.version|maven\.compiler\.release|maven\.compiler\.source)>([^<]+)<", text)
+            if m:
+                hints["java_version"] = m.group(1).strip()
+        except OSError:
+            pass
+
+    if "go.mod" in manifests:
+        try:
+            text = (repo / "go.mod").read_text(encoding="utf-8", errors="ignore")[:4000]
+            m = re.search(r"^go\s+(\S+)", text, flags=re.MULTILINE)
+            if m:
+                hints["go_version"] = m.group(1).strip()
+        except OSError:
+            pass
+
+    if "pyproject.toml" in manifests:
+        try:
+            text = (repo / "pyproject.toml").read_text(encoding="utf-8", errors="ignore")[:8000]
+            m = re.search(r'requires-python\s*=\s*["\']([^"\']+)["\']', text)
+            if m:
+                hints["python_constraint"] = m.group(1).strip()
+        except OSError:
+            pass
+
+    if "package.json" in manifests:
+        try:
+            data = json.loads((repo / "package.json").read_text(encoding="utf-8"))
+            engines = data.get("engines") or {}
+            if engines.get("node"):
+                hints["node_constraint"] = str(engines["node"])
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+
+    return hints
+
+
+def scan_repo_profile(repository: Path) -> dict[str, Any]:
+    """Deterministically build a compact (~1KB) runtime & architecture profile for downstream stages."""
+    repo = repository.expanduser().resolve()
+    lang_counts: Counter[str] = Counter()
+    manifests: list[str] = []
+    dockerfiles: list[str] = []
+    compose_files: list[str] = []
+    arch_dirs: dict[str, list[str]] = {name: [] for name, _ in _ARCH_DIR_PATTERNS}
+
+    for root, dirnames, filenames in os.walk(repo):
+        rel_root = Path(root).relative_to(repo)
+        rel_root_str = "" if str(rel_root) == "." else str(rel_root).replace("\\", "/")
+
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _IGNORED_DIRS
+            and _within_repo(repo, Path(root) / d) is not None
+        )
+        if rel_root_str and len(rel_root.parts) <= 4:
+            for bucket, pattern in _ARCH_DIR_PATTERNS:
+                if len(arch_dirs[bucket]) < 8 and pattern.search(rel_root_str):
+                    arch_dirs[bucket].append(rel_root_str)
+
+        depth = 0 if not rel_root_str else len(rel_root.parts)
+        for fname in sorted(filenames):
+            fpath = Path(root) / fname
+            if _within_repo(repo, fpath) is None:
+                continue
+            rel = f"{rel_root_str}/{fname}" if rel_root_str else fname
+            lower = fname.lower()
+            ext = Path(fname).suffix.lower()
+            if ext in _SOURCE_EXT_LANG:
+                lang_counts[_SOURCE_EXT_LANG[ext]] += 1
+            if depth <= 2 and lower in _MANIFEST_NAMES:
+                manifests.append(rel)
+            if depth <= 3 and ("dockerfile" in lower):
+                dockerfiles.append(rel)
+            if depth <= 3 and ("docker-compose" in lower or lower in {"compose.yml", "compose.yaml"}):
+                compose_files.append(rel)
+
+    top_langs = dict(lang_counts.most_common(6))
+    arch_clean = {k: v for k, v in arch_dirs.items() if v}
+    return {
+        "languages": top_langs,
+        "manifests": sorted(manifests)[:12],
+        "dockerfiles": sorted(dockerfiles)[:6],
+        "compose_files": sorted(compose_files)[:6],
+        "runtime_hints": _extract_runtime_hints(repo, manifests),
+        "architecture_dirs": arch_clean,
+    }

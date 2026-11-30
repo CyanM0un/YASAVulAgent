@@ -247,6 +247,92 @@ class EvaluationHarnessTests(unittest.TestCase):
             self.assertIn("demo-java", md)
             self.assertIn("CVE-2026-1002", md)
 
+    def test_generic_dispatcher_function_name_does_not_false_match_and_unreviewed_triage(self) -> None:
+        cve_merge = {
+            "cve_id": "CVE-2026-85744",
+            "cwe_ids": ["CWE-863"],
+            "yasa_category": "identity_authentication_authorization",
+            "vuln_group": "logic_auth",
+            "vulnerable_locations": [
+                {
+                    "file_path": "app/Http/Controllers/ConversationsController.php",
+                    "functions": ["ajax"],
+                    "line_ranges": [[2260, 2266]],
+                }
+            ],
+        }
+        # Distant finding in the same 3400-line controller mentioning '/conversation/ajax' route
+        distant_same_cwe = {
+            "finding_id": "finding-distant",
+            "title": "send_reply validates request mailbox_id in POST /conversation/ajax",
+            "cwe_id": "CWE-863",
+            "category": "identity_authentication_authorization",
+            "file_path": "app/Http/Controllers/ConversationsController.php",
+            "line_start": 981,
+            "line_end": 995,
+            "source_sink": ["POST /conversation/ajax -> send_reply"],
+            "evidence_refs": ["app/Http/Controllers/ConversationsController.php:981-995"],
+            "description": "Different sub-action 1280 lines away",
+            "status": "needs_validation",
+            "validation_status": "not_run",
+        }
+        level, _, _ = evaluate_dataset.score_finding_against_cve(distant_same_cwe, cve_merge)
+        self.assertNotEqual(level, "auto_matched")
+
+        # Verify explicit 'unreviewed' triage disposition stays in unreviewed_findings (not FP)
+        res = evaluate_dataset.evaluate_project_findings(
+            project={"id": "freescout", "language": "PHP"},
+            gt_doc={"project_id": "freescout", "cves": [cve_merge]},
+            findings=[distant_same_cwe],
+            triage_map={"finding-distant": {"disposition": "unreviewed"}},
+            stage_mode="audit_all",
+        )
+        self.assertEqual(res["matched_cve_tp"], 0)
+        self.assertEqual(res["confirmed_fp"], 0)
+        self.assertEqual(res["unreviewed_findings"], 1)
+
+    def test_ground_truth_validator_rejects_vendor_paths(self) -> None:
+        bad_doc = {
+            "project_id": "demo",
+            "repo": "org/demo",
+            "snapshot_tag": "v1.0.0",
+            "snapshot_sha": "a" * 40,
+            "cves": [
+                {
+                    "cve_id": "CVE-2026-0001",
+                    "published_at": "2026-01-01",
+                    "title": "t1",
+                    "severity": "high",
+                    "cwe_ids": ["CWE-89"],
+                    "yasa_category": "injection_interpretation",
+                    "vuln_group": "injection",
+                    "affected_range": "<1.0.1",
+                    "fixed_version": "1.0.1",
+                    "fix_commits": ["b" * 40],
+                    "vulnerable_locations": [{"file_path": "vendor/pkg/Foo.php"}],
+                    "root_cause": "r1",
+                    "reference_urls": ["https://example.com/1"],
+                },
+                {
+                    "cve_id": "CVE-2026-0002",
+                    "published_at": "2026-01-02",
+                    "title": "t2",
+                    "severity": "medium",
+                    "cwe_ids": ["CWE-79"],
+                    "yasa_category": "injection_interpretation",
+                    "vuln_group": "injection",
+                    "affected_range": "<1.0.1",
+                    "fixed_version": "1.0.1",
+                    "fix_commits": ["c" * 40],
+                    "vulnerable_locations": [{"file_path": "app/Bar.php"}],
+                    "root_cause": "r2",
+                    "reference_urls": ["https://example.com/2"],
+                },
+            ],
+        }
+        errs = dataset_common.validate_ground_truth_doc(bad_doc)
+        self.assertTrue(any("third-party path not allowed" in e for e in errs))
+
 
 class RegistryIntegrityTests(unittest.TestCase):
     def test_real_dataset_registry_and_ground_truth_are_valid(self) -> None:

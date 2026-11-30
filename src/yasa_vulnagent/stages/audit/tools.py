@@ -79,21 +79,62 @@ def specialist_tools(
     include_finish_phase: bool = False,
     finished_sink: dict[str, Any] | None = None,
 ) -> list[StructuredTool]:
-    def list_entries(path_prefix: str = "") -> dict[str, Any]:
-        items = workspace.list_entries(status="confirmed", path_prefix=path_prefix)
-        return {
-            "count": len(items),
-            "entries": [
+    def list_entries(
+        path_prefix: str = "",
+        entry_kind: str = "",
+        entity: str = "",
+        unaudited_only: bool = False,
+    ) -> dict[str, Any]:
+        items = workspace.list_entries(
+            status="confirmed",
+            path_prefix=path_prefix,
+            entry_kind=entry_kind,
+            entity=entity,
+        )
+        audited_targets = {
+            str(c.get("target") or "")
+            for c in workspace.list_coverage(stage="audit")
+            if c.get("status") in {"complete", "reviewed", "done"}
+        }
+        out_entries: list[dict[str, Any]] = []
+        for e in items:
+            is_audited = e["entry_id"] in audited_targets
+            if unaudited_only and is_audited:
+                continue
+            out_entries.append(
                 {
                     "entry_id": e["entry_id"],
+                    "entry_kind": e["entry_kind"],
+                    "entity": e["entity"],
+                    "parent_entry_id": e["parent_entry_id"],
                     "path": e["path"],
                     "lines": f"{e['line_start']}-{e['line_end']}",
                     "name": e["name"],
+                    "auth_gate": e["auth_gate"][:140],
                     "input_origin": e["input_origin"][:160],
                     "trust_boundary": e["trust_boundary"][:160],
+                    "audited": is_audited,
                 }
-                for e in items
-            ],
+            )
+        return {"count": len(out_entries), "entries": out_entries}
+
+    def get_entry_detail(entry_ids: list[str]) -> dict[str, Any]:
+        clean = [str(eid).strip() for eid in (entry_ids or []) if str(eid).strip()][:15]
+        if not clean:
+            return {"error": "provide at least one entry_id (max 15 per call)"}
+        found = workspace.get_entries_by_ids(clean)
+        found_ids = {e["entry_id"] for e in found}
+        missing = [eid for eid in clean if eid not in found_ids]
+        out: dict[str, Any] = {"count": len(found), "entries": found}
+        if missing:
+            out["missing"] = missing
+        return out
+
+    def get_entity_authz_matrix(entity: str = "") -> dict[str, Any]:
+        matrix = workspace.summarize_entity_authz_matrix(entity=entity)
+        return {
+            "entity_count": len(matrix),
+            "entities": matrix,
         }
 
     def record_finding(
@@ -108,6 +149,7 @@ def specialist_tools(
         description: str,
         evidence_refs: list[str] | None = None,
         entry_id: str = "",
+        repro_hint: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         raw_refs = list(evidence_refs or [f"{file_path}:{line_start}-{line_end}"])
         valid_refs, errors = normalize_evidence_refs(repository, raw_refs)
@@ -128,6 +170,7 @@ def specialist_tools(
             evidence_refs=valid_refs,
             description=description[:4000],
             entry_id=entry_id.strip(),
+            repro_hint=repro_hint,
             session_id=session_id,
         )
         return {**saved, "warnings": errors} if errors else saved
@@ -155,12 +198,34 @@ def specialist_tools(
         StructuredTool.from_function(
             func=list_entries,
             name="list_entries",
-            description="List discovered attack-surface entries, optionally filtered by path_prefix.",
+            description=(
+                "List discovered attack-surface entries (thin index), optionally filtered by "
+                "path_prefix, entry_kind, entity, or unaudited_only."
+            ),
+        ),
+        StructuredTool.from_function(
+            func=get_entry_detail,
+            name="get_entry_detail",
+            description=(
+                "Fetch full verified 5-field discover details (registration, activation, input_binding, "
+                "input_origin, trust_boundary, evidence_refs) for up to 15 entry_ids."
+            ),
+        ),
+        StructuredTool.from_function(
+            func=get_entity_authz_matrix,
+            name="get_entity_authz_matrix",
+            description=(
+                "Return confirmed entries grouped by business entity with auth_gate and trust_boundary "
+                "to spot sibling authorization inconsistencies."
+            ),
         ),
         StructuredTool.from_function(
             func=record_finding,
             name="record_finding",
-            description="Record one source-verified candidate vulnerability finding into the workspace.",
+            description=(
+                "Record one source-verified candidate vulnerability finding into the workspace "
+                "(optionally with structured repro_hint for dynamic validation)."
+            ),
         ),
         StructuredTool.from_function(
             func=list_findings,
@@ -231,6 +296,20 @@ def verifier_tools(
         )
 
     def agent_finish(summary: str) -> dict[str, Any]:
+        if allowed_finding_ids:
+            missing: list[str] = []
+            for fid in sorted(allowed_finding_ids):
+                item = workspace.get_finding(fid)
+                if item is not None and item.get("status") == "candidate":
+                    missing.append(fid)
+            if missing:
+                return {
+                    "error": (
+                        f"cannot finish verification: {len(missing)} assigned finding(s) still have "
+                        "status='candidate'; call submit_static_verdict for every missing_finding_id first"
+                    ),
+                    "missing_finding_ids": missing,
+                }
         return {"status": "finished", "summary": summary.strip()}
 
     return [

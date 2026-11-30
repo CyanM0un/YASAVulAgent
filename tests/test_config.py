@@ -44,6 +44,29 @@ class TestConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_settings(env_file=Path(tmp) / "missing.env", environ={"AUDIT_MODE": "bogus"})
 
+    def test_validate_env_limits_defaults_and_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing.env"
+            defaults = load_settings(env_file=missing, environ={})
+            self.assertEqual(defaults.docker.env_max_rounds, 32)
+            self.assertEqual(defaults.docker.env_max_model_calls, 48)
+            self.assertEqual(defaults.docker.env_max_build_attempts, 4)
+            self.assertEqual(defaults.docker.env_smoke_continuation_rounds, 8)
+
+            custom = load_settings(
+                env_file=missing,
+                environ={
+                    "VALIDATE_ENV_MAX_ROUNDS": "40",
+                    "VALIDATE_ENV_MAX_MODEL_CALLS": "60",
+                    "VALIDATE_ENV_MAX_BUILD_ATTEMPTS": "5",
+                    "VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS": "0",
+                },
+            )
+            self.assertEqual(custom.docker.env_max_rounds, 40)
+            self.assertEqual(custom.docker.env_max_model_calls, 60)
+            self.assertEqual(custom.docker.env_max_build_attempts, 5)
+            self.assertEqual(custom.docker.env_smoke_continuation_rounds, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,7 +26,7 @@ from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
 from ..common import record_stage
 from .cwe.node import run as run_cwe
-from .scanner import scan_candidate_documents, scan_security_commits
+from .scanner import scan_candidate_documents, scan_repo_profile, scan_security_commits
 from .yasa.node import run as run_yasa
 
 
@@ -71,7 +71,9 @@ def run_stage(
 
     candidate_docs = scan_candidate_documents(repository, limit=40)
     candidate_commits = scan_security_commits(repository, limit=25)
+    repo_profile = scan_repo_profile(repository)
     atomic_write_json(artifact_dir / "candidates.json", {
+        "repo_profile": repo_profile,
         "documents": candidate_docs,
         "security_commits": candidate_commits,
     })
@@ -84,6 +86,7 @@ def run_stage(
 
     workspace = WorkspaceStore(_workspace_path(working_state))
     try:
+        workspace.set_kv("repo_profile", repo_profile)
         overview_md, status, message, session_snap = run_coroutine(
             _run_init_agent(
                 repository=repository,

@@ -264,6 +264,12 @@ def validate_ground_truth_doc(doc: dict[str, Any], *, expected_project_id: str |
             for lidx, loc in enumerate(locs):
                 if not isinstance(loc, dict) or not str(loc.get("file_path") or "").strip():
                     errors.append(f"{prefix} ({cve_id}).vulnerable_locations[{lidx}]: missing file_path")
+                else:
+                    norm_loc = normalize_rel_path(str(loc["file_path"]))
+                    if norm_loc.startswith(("vendor/", "node_modules/", "third_party/")):
+                        errors.append(
+                            f"{prefix} ({cve_id}).vulnerable_locations[{lidx}]: third-party path not allowed: {norm_loc}"
+                        )
 
         refs = entry.get("reference_urls")
         if not isinstance(refs, list) or not refs:

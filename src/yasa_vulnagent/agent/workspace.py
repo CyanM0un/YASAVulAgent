@@ -16,6 +16,10 @@ from .toolboxes.shell import redact_secrets
 
 logger = logging.getLogger(__name__)
 
+VALID_ENTRY_KINDS = frozenset(
+    {"http", "dispatcher_action", "event_broadcast", "job_command", "second_order_sink"}
+)
+
 
 def _finding_content_hash(
     *,
@@ -123,6 +127,10 @@ class WorkspaceStore:
                     trust_boundary TEXT NOT NULL,
                     evidence_json TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'confirmed',
+                    entry_kind TEXT NOT NULL DEFAULT 'http',
+                    entity TEXT NOT NULL DEFAULT '',
+                    auth_gate TEXT NOT NULL DEFAULT '',
+                    parent_entry_id TEXT NOT NULL DEFAULT '',
                     session_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL
                 );
@@ -149,6 +157,7 @@ class WorkspaceStore:
                     validation_status TEXT NOT NULL DEFAULT 'not_run',
                     validation_json TEXT NOT NULL DEFAULT '{}',
                     advisory_json TEXT NOT NULL DEFAULT '{}',
+                    repro_hint_json TEXT NOT NULL DEFAULT '{}',
                     content_hash TEXT NOT NULL DEFAULT '',
                     session_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
@@ -210,7 +219,31 @@ class WorkspaceStore:
                 );
                 """
             )
+            self._ensure_columns(
+                "entries",
+                {
+                    "entry_kind": "TEXT NOT NULL DEFAULT 'http'",
+                    "entity": "TEXT NOT NULL DEFAULT ''",
+                    "auth_gate": "TEXT NOT NULL DEFAULT ''",
+                    "parent_entry_id": "TEXT NOT NULL DEFAULT ''",
+                },
+            )
+            self._ensure_columns(
+                "findings",
+                {
+                    "repro_hint_json": "TEXT NOT NULL DEFAULT '{}'",
+                },
+            )
             self._conn.commit()
+
+    def _ensure_columns(self, table: str, columns: dict[str, str]) -> None:
+        existing = {
+            str(r["name"])
+            for r in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for col, ddl in columns.items():
+            if col not in existing:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
     # -- KV store -------------------------------------------------------------
 
@@ -335,9 +368,19 @@ class WorkspaceStore:
         trust_boundary: str,
         evidence_refs: list[str],
         status: str = "confirmed",
+        entry_kind: str = "http",
+        entity: str = "",
+        auth_gate: str = "",
+        parent_entry_id: str = "",
         session_id: str = "",
     ) -> dict[str, Any]:
         entry_id = _stable_id("entry", path, str(line_start), name)
+        clean_kind = entry_kind.strip().lower() if entry_kind else "http"
+        if clean_kind not in VALID_ENTRY_KINDS:
+            clean_kind = "http"
+        clean_entity = str(entity or "").strip()[:80]
+        clean_auth_gate = str(auth_gate or "").strip()[:240]
+        clean_parent = str(parent_entry_id or "").strip()[:80]
         now = _utc_now()
         with self._lock:
             self._conn.execute(
@@ -345,8 +388,9 @@ class WorkspaceStore:
                 INSERT INTO entries(
                     entry_id, path, line_start, line_end, name,
                     input_origin, registration, activation, input_binding, trust_boundary,
-                    evidence_json, status, session_id, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    evidence_json, status, entry_kind, entity, auth_gate, parent_entry_id,
+                    session_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(entry_id) DO UPDATE SET
                     line_end=excluded.line_end,
                     input_origin=excluded.input_origin,
@@ -355,7 +399,11 @@ class WorkspaceStore:
                     input_binding=excluded.input_binding,
                     trust_boundary=excluded.trust_boundary,
                     evidence_json=excluded.evidence_json,
-                    status=excluded.status
+                    status=excluded.status,
+                    entry_kind=excluded.entry_kind,
+                    entity=CASE WHEN excluded.entity != '' THEN excluded.entity ELSE entries.entity END,
+                    auth_gate=CASE WHEN excluded.auth_gate != '' THEN excluded.auth_gate ELSE entries.auth_gate END,
+                    parent_entry_id=CASE WHEN excluded.parent_entry_id != '' THEN excluded.parent_entry_id ELSE entries.parent_entry_id END
                 """,
                 (
                     entry_id,
@@ -370,23 +418,45 @@ class WorkspaceStore:
                     trust_boundary,
                     json.dumps(list(evidence_refs), ensure_ascii=False),
                     status,
+                    clean_kind,
+                    clean_entity,
+                    clean_auth_gate,
+                    clean_parent,
                     session_id,
                     now,
                 ),
             )
             self._conn.commit()
         logger.info(
-            "workspace entry_recorded id=%s path=%s:%s-%s name=%s session=%s",
+            "workspace entry_recorded id=%s kind=%s entity=%s path=%s:%s-%s name=%s session=%s",
             entry_id,
+            clean_kind,
+            clean_entity or "-",
             path,
             line_start,
             line_end,
             name,
             session_id,
         )
-        return {"entry_id": entry_id, "path": path, "line_start": line_start, "line_end": line_end, "status": status}
+        return {
+            "entry_id": entry_id,
+            "path": path,
+            "line_start": line_start,
+            "line_end": line_end,
+            "status": status,
+            "entry_kind": clean_kind,
+            "entity": clean_entity,
+        }
 
-    def list_entries(self, *, status: str | None = None, path_prefix: str = "") -> list[dict[str, Any]]:
+    def list_entries(
+        self,
+        *,
+        status: str | None = None,
+        path_prefix: str = "",
+        entry_kind: str = "",
+        entity: str = "",
+        parent_entry_id: str = "",
+    ) -> list[dict[str, Any]]:
         clauses: list[str] = []
         params: list[Any] = []
         if status:
@@ -395,29 +465,61 @@ class WorkspaceStore:
         if path_prefix:
             clauses.append("path LIKE ?")
             params.append(f"{path_prefix}%")
+        if entry_kind:
+            clauses.append("entry_kind = ?")
+            params.append(entry_kind.strip().lower())
+        if entity:
+            clauses.append("LOWER(entity) = LOWER(?)")
+            params.append(entity.strip())
+        if parent_entry_id:
+            clauses.append("parent_entry_id = ?")
+            params.append(parent_entry_id.strip())
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
             rows = self._conn.execute(
                 f"SELECT * FROM entries {where} ORDER BY path, line_start", params
             ).fetchall()
-        return [
-            {
-                "entry_id": r["entry_id"],
-                "path": r["path"],
-                "line_start": r["line_start"],
-                "line_end": r["line_end"],
-                "name": r["name"],
-                "input_origin": r["input_origin"],
-                "registration": r["registration"],
-                "activation": r["activation"],
-                "input_binding": r["input_binding"],
-                "trust_boundary": r["trust_boundary"],
-                "evidence_refs": json.loads(r["evidence_json"]),
-                "status": r["status"],
-                "session_id": r["session_id"],
-            }
-            for r in rows
-        ]
+        return [_row_to_entry(r) for r in rows]
+
+    def get_entries_by_ids(self, entry_ids: list[str]) -> list[dict[str, Any]]:
+        clean = [str(eid).strip() for eid in entry_ids if str(eid).strip()]
+        if not clean:
+            return []
+        placeholders = ",".join("?" for _ in clean)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM entries WHERE entry_id IN ({placeholders}) ORDER BY path, line_start",
+                clean,
+            ).fetchall()
+        return [_row_to_entry(r) for r in rows]
+
+    def summarize_entity_authz_matrix(self, *, entity: str = "") -> dict[str, list[dict[str, Any]]]:
+        """Group confirmed entries by business entity to expose sibling authorization inconsistencies."""
+        entries = self.list_entries(status="confirmed")
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        wanted = entity.strip().lower()
+        for e in entries:
+            ent = str(e.get("entity") or "").strip()
+            if not ent:
+                stem = Path(e["path"]).stem
+                for suffix in ("Controller", "Handler", "Resource", "Endpoint", "Service", "Action"):
+                    if stem.endswith(suffix) and len(stem) > len(suffix):
+                        stem = stem[: -len(suffix)]
+                        break
+                ent = stem
+            if wanted and ent.lower() != wanted:
+                continue
+            grouped.setdefault(ent, []).append(
+                {
+                    "entry_id": e["entry_id"],
+                    "name": e["name"],
+                    "entry_kind": e["entry_kind"],
+                    "location": f"{e['path']}:{e['line_start']}-{e['line_end']}",
+                    "auth_gate": e["auth_gate"] or e["activation"][:140],
+                    "trust_boundary": e["trust_boundary"][:180],
+                }
+            )
+        return dict(sorted(grouped.items()))
 
     # -- Findings (Audit -> Validate -> Report) -------------------------------
 
@@ -435,9 +537,11 @@ class WorkspaceStore:
         evidence_refs: list[str],
         description: str,
         entry_id: str = "",
+        repro_hint: dict[str, Any] | None = None,
         session_id: str = "",
     ) -> dict[str, Any]:
         finding_id = _stable_id("finding", cwe_id, file_path, str(line_start), title[:60])
+        clean_repro_hint = _normalize_repro_hint(repro_hint)
         content_hash = _finding_content_hash(
             title=title,
             cwe_id=cwe_id,
@@ -463,8 +567,8 @@ class WorkspaceStore:
                     INSERT INTO findings(
                         finding_id, title, cwe_id, category, severity, entry_id,
                         file_path, line_start, line_end, source_sink_json, evidence_json,
-                        description, status, content_hash, session_id, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate', ?, ?, ?, ?)
+                        description, status, repro_hint_json, content_hash, session_id, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate', ?, ?, ?, ?, ?)
                     """,
                     (
                         finding_id,
@@ -479,6 +583,7 @@ class WorkspaceStore:
                         json.dumps(list(source_sink), ensure_ascii=False),
                         json.dumps(list(evidence_refs), ensure_ascii=False),
                         description,
+                        json.dumps(clean_repro_hint, ensure_ascii=False),
                         content_hash,
                         session_id,
                         now,
@@ -500,6 +605,7 @@ class WorkspaceStore:
                         source_sink_json = ?,
                         evidence_json = ?,
                         description = ?,
+                        repro_hint_json = CASE WHEN ? != '{}' THEN ? ELSE repro_hint_json END,
                         status = 'candidate',
                         static_verdict = '',
                         static_confidence = '',
@@ -522,6 +628,8 @@ class WorkspaceStore:
                         json.dumps(list(source_sink), ensure_ascii=False),
                         json.dumps(list(evidence_refs), ensure_ascii=False),
                         description,
+                        json.dumps(clean_repro_hint, ensure_ascii=False),
+                        json.dumps(clean_repro_hint, ensure_ascii=False),
                         content_hash,
                         now,
                         finding_id,
@@ -529,6 +637,11 @@ class WorkspaceStore:
                 )
             else:
                 effective_status = str(existing["status"])
+                if clean_repro_hint:
+                    self._conn.execute(
+                        "UPDATE findings SET repro_hint_json = ?, updated_at = ? WHERE finding_id = ?",
+                        (json.dumps(clean_repro_hint, ensure_ascii=False), now, finding_id),
+                    )
             self._conn.commit()
         logger.info(
             "workspace finding_recorded id=%s cwe=%s severity=%s location=%s:%s-%s title=%s session=%s status=%s",
@@ -837,15 +950,19 @@ class WorkspaceStore:
             self._conn.commit()
         return {"coverage_key": cov_key, "status": status}
 
-    def list_coverage(self, *, stage: str = "") -> list[dict[str, Any]]:
+    def list_coverage(self, *, stage: str = "", status: str = "") -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if stage:
+            clauses.append("(stage = ? OR stage LIKE ?)")
+            params.extend((stage, f"{stage}.%"))
+        if status:
+            clauses.append("status = ?")
+            params.append(status.strip())
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        order = "target" if stage else "stage, target"
         with self._lock:
-            if stage:
-                rows = self._conn.execute(
-                    "SELECT * FROM coverage WHERE stage = ? OR stage LIKE ? ORDER BY target",
-                    (stage, f"{stage}.%"),
-                ).fetchall()
-            else:
-                rows = self._conn.execute("SELECT * FROM coverage ORDER BY stage, target").fetchall()
+            rows = self._conn.execute(f"SELECT * FROM coverage {where} ORDER BY {order}", params).fetchall()
         return [dict(r) for r in rows]
 
     # -- Sessions -------------------------------------------------------------
@@ -893,7 +1010,44 @@ class WorkspaceStore:
         return [dict(r) for r in rows]
 
 
+def _normalize_repro_hint(repro_hint: dict[str, Any] | None) -> dict[str, str]:
+    if not isinstance(repro_hint, dict):
+        return {}
+    allowed = ("entry_route", "http_method", "required_role", "preconditions", "expected_oracle")
+    out: dict[str, str] = {}
+    for k in allowed:
+        val = str(repro_hint.get(k) or "").strip()
+        if val:
+            out[k] = val[:400]
+    return out
+
+
+def _row_to_entry(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    return {
+        "entry_id": row["entry_id"],
+        "path": row["path"],
+        "line_start": row["line_start"],
+        "line_end": row["line_end"],
+        "name": row["name"],
+        "input_origin": row["input_origin"],
+        "registration": row["registration"],
+        "activation": row["activation"],
+        "input_binding": row["input_binding"],
+        "trust_boundary": row["trust_boundary"],
+        "evidence_refs": json.loads(row["evidence_json"]),
+        "status": row["status"],
+        "entry_kind": row["entry_kind"] if "entry_kind" in keys else "http",
+        "entity": row["entity"] if "entity" in keys else "",
+        "auth_gate": row["auth_gate"] if "auth_gate" in keys else "",
+        "parent_entry_id": row["parent_entry_id"] if "parent_entry_id" in keys else "",
+        "session_id": row["session_id"],
+    }
+
+
 def _row_to_finding(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
+    repro_raw = row["repro_hint_json"] if "repro_hint_json" in keys else "{}"
     return {
         "finding_id": row["finding_id"],
         "title": row["title"],
@@ -916,6 +1070,7 @@ def _row_to_finding(row: sqlite3.Row) -> dict[str, Any]:
         "validation_status": row["validation_status"],
         "validation": json.loads(row["validation_json"] or "{}"),
         "advisory": json.loads(row["advisory_json"] or "{}"),
+        "repro_hint": json.loads(repro_raw or "{}"),
         "content_hash": row["content_hash"],
         "session_id": row["session_id"],
         "created_at": row["created_at"],

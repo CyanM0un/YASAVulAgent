@@ -32,6 +32,7 @@ from ...observability import trace_node
 from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
 from ..common import record_stage
+from ..init.scanner import scan_repo_profile
 
 
 logger = logging.getLogger(__name__)
@@ -155,6 +156,10 @@ async def _run_discover_async(
             trust_boundary: str,
             evidence_refs: list[str] | None = None,
             status: str = "confirmed",
+            entry_kind: str = "http",
+            entity: str = "",
+            auth_gate: str = "",
+            parent_entry_id: str = "",
         ) -> dict[str, Any]:
             raw_refs = list(evidence_refs or [f"{path}:{line_start}-{line_end}"])
             valid_refs, errors = normalize_evidence_refs(repository, raw_refs)
@@ -172,18 +177,25 @@ async def _run_discover_async(
                 trust_boundary=trust_boundary[:1500],
                 evidence_refs=valid_refs,
                 status=status if status in {"confirmed", "candidate", "not_applicable"} else "confirmed",
+                entry_kind=entry_kind,
+                entity=entity,
+                auth_gate=auth_gate,
+                parent_entry_id=parent_entry_id,
                 session_id=session_id,
             )
             return {**saved, "warnings": errors} if errors else saved
 
-        def list_entries(path_prefix: str = "") -> dict[str, Any]:
-            items = workspace.list_entries(path_prefix=path_prefix)
+        def list_entries(path_prefix: str = "", entry_kind: str = "") -> dict[str, Any]:
+            items = workspace.list_entries(path_prefix=path_prefix, entry_kind=entry_kind)
             compact = [
                 {
                     "entry_id": e["entry_id"],
+                    "entry_kind": e["entry_kind"],
+                    "entity": e["entity"],
                     "path": e["path"],
                     "lines": f"{e['line_start']}-{e['line_end']}",
                     "name": e["name"],
+                    "auth_gate": e["auth_gate"][:120],
                     "trust_boundary": e["trust_boundary"][:160],
                 }
                 for e in items
@@ -306,16 +318,23 @@ async def _run_discover_async(
         coordinator.register_session(root_session)
 
         overview = str(workspace.get_kv("overview_markdown", "") or "")
+        repo_profile = workspace.get_kv("repo_profile")
+        if not isinstance(repo_profile, dict) or not repo_profile:
+            repo_profile = scan_repo_profile(repository)
+            workspace.set_kv("repo_profile", repo_profile)
         top_listing = FsToolbox(repository, cache=read_cache).list_directory(".", max_entries=60)
         prompt = json.dumps(
             {
                 "repository": str(repository),
+                "repo_profile": repo_profile,
                 "top_level": top_listing,
                 "overview_excerpt": overview[:6000],
                 "existing_entries": len(workspace.list_entries()),
                 "instruction": (
-                    "Map the external attack surface by spawning 2-4 broad subsystem DiscoverWorkers, "
-                    "waiting for them, verifying coverage, and calling finish_discover."
+                    "Map all four attack-surface quadrants (HTTP/AJAX/RPC including split dispatcher sub-actions, "
+                    "realtime events/broadcast/notifications, background jobs/commands/consumers, and second-order "
+                    "persisted sinks) by spawning 2-4 broad subsystem DiscoverWorkers, waiting for them, recording "
+                    "structured coverage/gaps, and calling finish_discover."
                 ),
             },
             ensure_ascii=False,

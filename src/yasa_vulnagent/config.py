@@ -42,6 +42,10 @@ DEFAULT_DOCKER_MIRROR = ""
 DEFAULT_DOCKER_MEMORY = "2g"
 DEFAULT_DOCKER_CPUS = 2.0
 DEFAULT_DOCKER_BUILD_TIMEOUT = 300
+DEFAULT_VALIDATE_ENV_MAX_ROUNDS = 32
+DEFAULT_VALIDATE_ENV_MAX_MODEL_CALLS = 48
+DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS = 4
+DEFAULT_VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS = 8
 DOCKER_CLEANUP_MODES = ("keep", "on_complete", "always")
 DEFAULT_DOCKER_CLEANUP = "keep"
 DEFAULT_REPORT_LANGUAGE = "en"
@@ -98,6 +102,10 @@ class DockerSettings:
     docker_cleanup: str = DEFAULT_DOCKER_CLEANUP
     docker_build_timeout: int = DEFAULT_DOCKER_BUILD_TIMEOUT
     docker_build_args: tuple[tuple[str, str], ...] = ()
+    env_max_rounds: int = DEFAULT_VALIDATE_ENV_MAX_ROUNDS
+    env_max_model_calls: int = DEFAULT_VALIDATE_ENV_MAX_MODEL_CALLS
+    env_max_build_attempts: int = DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS
+    env_smoke_continuation_rounds: int = DEFAULT_VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS
 
     @property
     def build_args_dict(self) -> dict[str, str]:
@@ -390,6 +398,22 @@ def load_settings(
                 _positive_int(merged, "VALIDATE_DOCKER_BUILD_TIMEOUT", DEFAULT_DOCKER_BUILD_TIMEOUT),
             ),
             docker_build_args=_parse_build_args(merged),
+            env_max_rounds=_positive_int(
+                merged, "VALIDATE_ENV_MAX_ROUNDS", DEFAULT_VALIDATE_ENV_MAX_ROUNDS
+            ),
+            env_max_model_calls=_positive_int(
+                merged, "VALIDATE_ENV_MAX_MODEL_CALLS", DEFAULT_VALIDATE_ENV_MAX_MODEL_CALLS
+            ),
+            env_max_build_attempts=_positive_int(
+                merged,
+                "VALIDATE_ENV_MAX_BUILD_ATTEMPTS",
+                DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS,
+            ),
+            env_smoke_continuation_rounds=_non_negative_int(
+                merged,
+                "VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS",
+                DEFAULT_VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS,
+            ),
         ),
         report_language=get("REPORT_LANGUAGE", DEFAULT_REPORT_LANGUAGE),
         audit_mode=audit_mode,

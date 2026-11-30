@@ -130,71 +130,6 @@
               2423
             ]
           ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_classmap.php",
-          "line_ranges": [
-            [
-              78,
-              83
-            ],
-            [
-              2028,
-              2034
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_psr4.php",
-          "line_ranges": [
-            [
-              81,
-              86
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_static.php",
-          "line_ranges": [
-            [
-              133,
-              138
-            ],
-            [
-              582,
-              587
-            ],
-            [
-              1099,
-              1104
-            ],
-            [
-              3049,
-              3055
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/installed.php",
-          "line_ranges": [
-            [
-              3,
-              9
-            ],
-            [
-              175,
-              181
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/guzzlehttp/promises/src/functions_include.php",
-          "line_ranges": [
-            [
-              2,
-              6
-            ]
-          ]
         }
       ],
       "root_cause": "The fix for CVE-2026-40570 (GHSA-w77q-wjfp-c822), shipped in 1.8.213, added a mailbox-access check to the `load_customer_info` AJAX action but did not add the customer-visibility check that the same controller applies elsewhere. When an administrator has enabled the \"limit user c",
@@ -243,62 +178,6 @@
             [
               185,
               191
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_classmap.php",
-          "line_ranges": [
-            [
-              78,
-              83
-            ],
-            [
-              2028,
-              2034
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_psr4.php",
-          "line_ranges": [
-            [
-              81,
-              86
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_static.php",
-          "line_ranges": [
-            [
-              133,
-              138
-            ],
-            [
-              582,
-              587
-            ],
-            [
-              1099,
-              1104
-            ],
-            [
-              3049,
-              3055
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/installed.php",
-          "line_ranges": [
-            [
-              3,
-              9
-            ],
-            [
-              175,
-              181
             ]
           ]
         }
@@ -538,79 +417,6 @@
               2266
             ]
           ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_classmap.php",
-          "line_ranges": [
-            [
-              719,
-              725
-            ],
-            [
-              731,
-              737
-            ],
-            [
-              768,
-              784
-            ],
-            [
-              1500,
-              1506
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/autoload_static.php",
-          "line_ranges": [
-            [
-              1740,
-              1746
-            ],
-            [
-              1752,
-              1758
-            ],
-            [
-              1789,
-              1805
-            ],
-            [
-              2521,
-              2527
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/installed.php",
-          "line_ranges": [
-            [
-              3,
-              9
-            ],
-            [
-              175,
-              181
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/guzzlehttp/guzzle/src/Cookie/SetCookie.php",
-          "line_ranges": [
-            [
-              1,
-              410
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/guzzlehttp/guzzle/src/Handler/CurlFactory.php",
-          "line_ranges": [
-            [
-              1,
-              585
-            ]
-          ]
         }
       ],
       "root_cause": "There is a broken access control bug in the conversation merge feature. When an agent tries to merge conversations, the application checks whether the agent has permission to view the target conversation. But a logic flaw wipes out that check result before it gets used. This lets",
@@ -646,28 +452,6 @@
             [
               2922,
               2928
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/installed.php",
-          "line_ranges": [
-            [
-              3,
-              9
-            ],
-            [
-              175,
-              181
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/guzzlehttp/promises/src/functions_include.php",
-          "line_ranges": [
-            [
-              2,
-              6
             ]
           ]
         }
@@ -706,28 +490,6 @@
             [
               88,
               103
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/composer/installed.php",
-          "line_ranges": [
-            [
-              3,
-              9
-            ],
-            [
-              175,
-              181
-            ]
-          ]
-        },
-        {
-          "file_path": "vendor/guzzlehttp/promises/src/functions_include.php",
-          "line_ranges": [
-            [
-              2,
-              6
             ]
           ]
         }

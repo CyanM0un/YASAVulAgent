@@ -31,6 +31,7 @@ from ...observability import trace_node
 from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
 from ..common import record_stage
+from ..init.scanner import scan_repo_profile
 from .report_md import render_audit_markdown
 from .tools import specialist_tools, verifier_tools
 
@@ -272,24 +273,49 @@ async def _run_audit_async(
         coordinator.register_session(root_session)
 
         overview = str(workspace.get_kv("overview_markdown", "") or "")
+        repo_profile = workspace.get_kv("repo_profile")
+        if not isinstance(repo_profile, dict) or not repo_profile:
+            repo_profile = scan_repo_profile(repository)
+            workspace.set_kv("repo_profile", repo_profile)
         entries = workspace.list_entries(status="confirmed") if audit_mode in {"combined", "discover"} else []
         history = workspace.list_security_history() if audit_mode in {"combined", "history"} else []
         entry_groups = _summarize_entries_by_module(entries)
+        entry_kind_counts = _summarize_entry_kinds(entries)
+        fat_dispatchers = _summarize_fat_dispatchers(entries)
+        discover_gaps = [
+            {"target": g["target"], "summary": str(g.get("summary") or "")[:240]}
+            for g in workspace.list_coverage(stage="discover", status="gap")[:20]
+        ]
+        authz_matrix = workspace.summarize_entity_authz_matrix()
+        entity_authz_summary = [
+            {
+                "entity": ent,
+                "entries": len(rows),
+                "distinct_auth_gates": len({r["auth_gate"] for r in rows if r.get("auth_gate")}),
+            }
+            for ent, rows in sorted(authz_matrix.items(), key=lambda kv: len(kv[1]), reverse=True)[:15]
+        ]
         root_prompt = json.dumps(
             {
                 "repository": str(repository),
                 "audit_mode": audit_mode,
-                "overview_excerpt": overview[:5000],
+                "repo_profile": repo_profile,
+                "overview_excerpt": overview[:4000],
                 "entry_count": len(entries),
+                "entry_kind_counts": entry_kind_counts,
                 "entry_modules": entry_groups,
+                "fat_dispatchers": fat_dispatchers,
+                "entity_authz_summary": entity_authz_summary,
+                "discover_gaps": discover_gaps,
                 "security_history": [
                     {"sha": h["commit_sha"][:10], "category": h["category"], "subject": h["subject"]}
                     for h in history[:12]
                 ],
                 "instruction": (
                     f"Audit mode is '{audit_mode}'. Orchestrate static vulnerability auditing by spawning "
-                    "3-6 broad attack-surface AuditSpecialists, waiting for them, checking coverage/findings, "
-                    "and calling finish_audit_phase."
+                    "3-6 non-overlapping domain AuditSpecialists covering confirmed entries (including fat "
+                    "dispatchers, realtime/event/job entries, and discover_gaps), waiting for them, verifying "
+                    "entry-level coverage and findings, and calling finish_audit_phase."
                 ),
             },
             ensure_ascii=False,
@@ -383,6 +409,17 @@ async def _run_audit_async(
                     *(_run_verifier_bucket(idx, grp) for idx, grp in enumerate(buckets))
                 )
             )
+            # Residual pass: if any candidates survived (e.g., round/call cap in one bucket),
+            # run one focused cleanup verifier while time and budget allow.
+            residual_candidates = workspace.list_findings(statuses=("candidate",))
+            if residual_candidates and time.monotonic() < overall_deadline - 15 and not usage.exceeded():
+                logger.info(
+                    "audit.verify residual_pass remaining=%s ids=%s",
+                    len(residual_candidates),
+                    ",".join(f["finding_id"] for f in residual_candidates),
+                )
+                residual_snap = await _run_verifier_bucket(len(buckets), residual_candidates)
+                verifier_snaps.append(residual_snap)
 
     all_sessions = [*coordinator.list_agents(), *verifier_snaps]
     remaining_unverified = workspace.list_findings(statuses=("candidate",))
@@ -420,10 +457,41 @@ def _summarize_entries_by_module(entries: list[dict[str, Any]]) -> list[dict[str
         {
             "module": mod,
             "entry_count": len(items),
-            "sample_entries": [f"{i['path']}:{i['line_start']} ({i['name']})" for i in items[:6]],
+            "kinds": sorted({str(i.get("entry_kind") or "http") for i in items}),
+            "sample_entries": [f"{i['entry_id']} {i['path']}:{i['line_start']} ({i['name']})" for i in items[:6]],
         }
         for mod, items in sorted(grouped.items())
     ]
+
+
+def _summarize_entry_kinds(entries: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for entry in entries:
+        kind = str(entry.get("entry_kind") or "http")
+        counts[kind] = counts.get(kind, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _summarize_fat_dispatchers(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    child_counts: dict[str, int] = defaultdict(int)
+    for entry in entries:
+        parent = str(entry.get("parent_entry_id") or "")
+        if parent:
+            child_counts[parent] += 1
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        span = int(entry.get("line_end") or 0) - int(entry.get("line_start") or 0)
+        children = child_counts.get(entry["entry_id"], 0)
+        if children > 0 or span >= 200 or "sub-action" in str(entry.get("name") or "").lower():
+            out.append(
+                {
+                    "entry_id": entry["entry_id"],
+                    "location": f"{entry['path']}:{entry['line_start']}-{entry['line_end']}",
+                    "name": entry["name"][:120],
+                    "split_subactions": children,
+                }
+            )
+    return out[:12]
 
 
 def _bucket_findings(findings: list[dict[str, Any]], *, max_buckets: int) -> list[list[dict[str, Any]]]:

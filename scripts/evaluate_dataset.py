@@ -37,6 +37,11 @@ from fetch_dataset import select_projects  # noqa: E402
 
 DEFAULT_LINE_TOLERANCE = 35
 DEFAULT_MAX_VALIDATE_FINDINGS = 10
+_GENERIC_FUNCTION_NAMES = frozenset({
+    "ajax", "handle", "index", "run", "boot", "view", "search",
+    "update", "save", "create", "delete", "edit", "show", "store",
+    "get", "post", "execute", "process", "init", "main", "action",
+})
 
 
 def _parse_json_col(raw: Any, default: Any) -> Any:
@@ -158,30 +163,44 @@ def _line_or_symbol_matches(
     loc: dict[str, Any],
     line_tolerance: int = DEFAULT_LINE_TOLERANCE,
 ) -> bool:
-    # Check function/symbol mention in title, description, or source_sink
+    # 1. Check line overlap with tolerance when both sides provide line coordinates
+    f_start = int(finding.get("line_start") or 0)
+    f_end = max(f_start, int(finding.get("line_end") or f_start))
+    line_ranges = [
+        rng for rng in (loc.get("line_ranges") or [])
+        if isinstance(rng, list) and len(rng) == 2
+    ]
+    has_line_coords = bool(line_ranges) and f_start > 0
+    if has_line_coords:
+        for rng in line_ranges:
+            r_start, r_end = int(rng[0]), int(rng[1])
+            if f_start <= r_end + line_tolerance and f_end >= r_start - line_tolerance:
+                return True
+
+    # 2. Check distinctive function/symbol mention with boundary matching.
+    # Generic dispatcher/controller names (e.g., 'ajax', 'handle') must NOT match
+    # route strings like '/conversation/ajax' or override a distant line mismatch.
     blob = " ".join([
         str(finding.get("title") or ""),
         str(finding.get("description") or ""),
         " ".join(str(x) for x in finding.get("source_sink") or []),
-    ]).lower()
+    ])
     for fn in loc.get("functions") or []:
-        if fn and fn.lower() in blob:
-            return True
-
-    # Check line overlap with tolerance
-    f_start = int(finding.get("line_start") or 0)
-    f_end = max(f_start, int(finding.get("line_end") or f_start))
-    line_ranges = loc.get("line_ranges") or []
-    if not line_ranges:
-        return True  # No line range constraint in ground truth -> file match is sufficient
-    if f_start <= 0:
-        return False
-    for rng in line_ranges:
-        if not isinstance(rng, list) or len(rng) != 2:
+        fn_clean = str(fn or "").strip()
+        if not fn_clean:
             continue
-        r_start, r_end = int(rng[0]), int(rng[1])
-        if f_start <= r_end + line_tolerance and f_end >= r_start - line_tolerance:
-            return True
+        if fn_clean.lower() in _GENERIC_FUNCTION_NAMES:
+            if has_line_coords:
+                continue  # Distant lines inside a fat dispatcher cannot match on a generic name
+            if re.search(rf"(?:->|::|@){re.escape(fn_clean)}\b|\b{re.escape(fn_clean)}\s*\(", blob, re.IGNORECASE):
+                return True
+        else:
+            if re.search(rf"\b{re.escape(fn_clean)}\b", blob, re.IGNORECASE):
+                return True
+
+    # 3. If Ground Truth provides neither line ranges nor function names, file match suffices
+    if not line_ranges and not (loc.get("functions") or []):
+        return True
     return False
 
 
@@ -221,12 +240,16 @@ def score_finding_against_cve(
         return "none", 0, ""
 
     exact_type, same_group = _type_compatible(finding, cve)
+    has_gt_lines = bool(matched_loc.get("line_ranges"))
+    has_finding_lines = int(finding.get("line_start") or 0) > 0
     if symbol_or_line_ok and exact_type:
         return "auto_matched", 100, "file + line/symbol + exact CWE/category"
     if symbol_or_line_ok and same_group:
         return "auto_matched", 85, "file + line/symbol + same vuln_group"
+    if exact_type and not (has_gt_lines and has_finding_lines):
+        return "auto_matched", 75, "file + exact CWE/category (no line coordinates to disambiguate)"
     if exact_type:
-        return "auto_matched", 75, "file + exact CWE/category"
+        return "needs_review", 60, "same file + exact CWE/category but distant line/symbol"
     if symbol_or_line_ok or same_group:
         return "needs_review", 50, "file match with partial line/type agreement"
     return "needs_review", 30, "same file only (different CWE/category)"
@@ -308,6 +331,20 @@ def evaluate_project_findings(
             if disp == "false_positive":
                 confirmed_fp_count += 1
                 finding_records.append({"finding_id": fid, "verdict": "false_positive", "source": "triage"})
+                continue
+            if disp == "unreviewed":
+                unreviewed_count += 1
+                finding_records.append({
+                    "finding_id": fid,
+                    "verdict": "unreviewed",
+                    "source": "triage",
+                    "title": f.get("title", ""),
+                    "file_path": f.get("file_path", ""),
+                    "line_start": f.get("line_start", 0),
+                    "cwe_id": f.get("cwe_id", ""),
+                    "status": f.get("status", ""),
+                    "validation_status": f.get("validation_status", ""),
+                })
                 continue
 
         # Automatic matching against GT CVEs
@@ -605,7 +642,13 @@ def main() -> int:
         unrev_items = {
             rec["finding_id"]: {
                 "disposition": "",
-                "allowed": ["matched:<CVE-ID>", "extra_true_positive", "duplicate_of:<CVE-ID>", "false_positive"],
+                "allowed": [
+                    "matched:<CVE-ID>",
+                    "extra_true_positive",
+                    "duplicate_of:<CVE-ID>",
+                    "false_positive",
+                    "unreviewed",
+                ],
                 "candidate_cve_id": rec.get("candidate_cve_id", ""),
                 "reason": rec.get("reason", ""),
                 "title": rec.get("title", ""),
