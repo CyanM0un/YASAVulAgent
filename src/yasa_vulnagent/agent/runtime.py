@@ -115,6 +115,7 @@ async def run_tool_loop_async(
     initial_messages: list[Any] | None = None,
     bound_model: Any | None = None,
     stop_tools: Iterable[str] = (),
+    require_stop_tool: bool = False,
     event_sink: Callable[[dict[str, Any]], None] | None = None,
 ) -> AgentResult:
     """Run one turn of a tool-calling loop, optionally continuing an existing session."""
@@ -157,6 +158,8 @@ async def run_tool_loop_async(
     last_text = ""
     last_tool_calls = 0
     wind_down_sent = False
+    consecutive_empty_responses = 0
+    consecutive_missing_stop = 0
     initial_remaining_s = budget.remaining_seconds() if hasattr(budget, "remaining_seconds") else None
 
     async def _exhaust(reason: str) -> AgentResult:
@@ -205,11 +208,13 @@ async def run_tool_loop_async(
             counters["compactions"] += 1
             compaction_delta = 1
             checkpoint_text = _extract_checkpoint_text(messages)
+            compaction_mode = str(getattr(context, "last_compaction_mode", "") or "deterministic")
             logger.info(
-                "agent compaction session=%s stage=%s round=%s before_tokens=%s after_tokens=%s",
+                "agent compaction session=%s stage=%s round=%s mode=%s before_tokens=%s after_tokens=%s",
                 session_id or task_id,
                 stage,
                 round_index,
+                compaction_mode,
                 before_tokens,
                 after_tokens,
             )
@@ -222,6 +227,7 @@ async def run_tool_loop_async(
                     "stage": stage,
                     "task_id": task_id,
                     "round": round_index,
+                    "mode": compaction_mode,
                     "before_tokens": before_tokens,
                     "after_tokens": after_tokens,
                     "checkpoint_text": checkpoint_text,
@@ -277,7 +283,9 @@ async def run_tool_loop_async(
         calls = list(getattr(response, "tool_calls", []) or [])
         last_tool_calls = len(calls)
 
-        tool_names_str = ",".join(str(c.get("name") or "") for c in calls) if calls else "none"
+        tool_names_str = (
+            ",".join(" ".join(str(c.get("name") or "").split())[:64] for c in calls) if calls else "none"
+        )
         cache_pct = (
             (usage_details["cached_prompt_tokens"] / usage_details["prompt_tokens"] * 100.0)
             if usage_details["prompt_tokens"] > 0
@@ -314,6 +322,91 @@ async def run_tool_loop_async(
                     "tool_results": [],
                 },
             )
+            if not text.strip():
+                # Guard against reasoning models emitting thinking tokens with empty content & no tool calls.
+                messages.pop()
+                consecutive_empty_responses += 1
+                if consecutive_empty_responses <= 2 and round_index < max_rounds:
+                    logger.warning(
+                        "agent empty_response_retry session=%s stage=%s round=%s reasoning_tokens=%s attempt=%s/2",
+                        session_id or task_id,
+                        stage,
+                        round_index,
+                        usage_details["reasoning_tokens"],
+                        consecutive_empty_responses,
+                    )
+                    terminal_hint = (
+                        f"call your terminal tool ({', '.join(sorted(stop_tool_set))})"
+                        if stop_tool_set
+                        else "provide your final response"
+                    )
+                    messages.append(
+                        HumanMessage(
+                            content=(
+                                "Your previous response returned no text and no tool calls. "
+                                f"Continue executing your task with tools, or {terminal_hint} if all work is complete."
+                            )
+                        )
+                    )
+                    continue
+                logger.warning(
+                    "agent empty_response_stop session=%s stage=%s round=%s attempts=%s",
+                    session_id or task_id,
+                    stage,
+                    round_index,
+                    consecutive_empty_responses,
+                )
+                return AgentResult(
+                    content=last_text,
+                    stop_reason="empty_response",
+                    tool_calls=counters["tool_calls"],
+                    retries=counters["retries"],
+                    compactions=counters["compactions"],
+                    receipts=receipts,
+                    calls=call_records,
+                    messages=messages,
+                    last_text=last_text,
+                    rounds=counters["rounds"],
+                    model_calls=int(getattr(budget, "model_calls", 0)),
+                    elapsed_seconds=round(time.monotonic() - started, 3),
+                )
+
+            if require_stop_tool and stop_tool_set:
+                consecutive_missing_stop += 1
+                if consecutive_missing_stop <= 2 and round_index < max_rounds:
+                    stop_csv = ", ".join(sorted(stop_tool_set))
+                    logger.info(
+                        "agent missing_stop_tool_nudge session=%s stage=%s round=%s stop_tools=%s attempt=%s/2",
+                        session_id or task_id,
+                        stage,
+                        round_index,
+                        stop_csv,
+                        consecutive_missing_stop,
+                    )
+                    messages.append(
+                        HumanMessage(
+                            content=(
+                                f"Do not stop with plain text. Continue calling tools for any remaining work, "
+                                f"and call {stop_csv} once all assigned items are finished."
+                            )
+                        )
+                    )
+                    continue
+                return AgentResult(
+                    content=text,
+                    stop_reason="missing_stop_tool",
+                    tool_calls=counters["tool_calls"],
+                    retries=counters["retries"],
+                    compactions=counters["compactions"],
+                    receipts=receipts,
+                    calls=call_records,
+                    messages=messages,
+                    last_text=last_text,
+                    rounds=counters["rounds"],
+                    model_calls=int(getattr(budget, "model_calls", 0)),
+                    elapsed_seconds=round(time.monotonic() - started, 3),
+                )
+
             return AgentResult(
                 content=text,
                 stop_reason="complete",
@@ -328,6 +421,9 @@ async def run_tool_loop_async(
                 model_calls=int(getattr(budget, "model_calls", 0)),
                 elapsed_seconds=round(time.monotonic() - started, 3),
             )
+
+        consecutive_empty_responses = 0
+        consecutive_missing_stop = 0
 
         only_stop_calls = bool(
             stop_tool_set and calls and all(str(c.get("name") or "") in stop_tool_set for c in calls)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -40,6 +41,7 @@ DEFAULT_DOCKER_BIN = "docker"
 DEFAULT_DOCKER_MIRROR = ""
 DEFAULT_DOCKER_MEMORY = "2g"
 DEFAULT_DOCKER_CPUS = 2.0
+DEFAULT_DOCKER_BUILD_TIMEOUT = 300
 DOCKER_CLEANUP_MODES = ("keep", "on_complete", "always")
 DEFAULT_DOCKER_CLEANUP = "keep"
 DEFAULT_REPORT_LANGUAGE = "en"
@@ -94,6 +96,12 @@ class DockerSettings:
     docker_memory: str = DEFAULT_DOCKER_MEMORY
     docker_cpus: float = DEFAULT_DOCKER_CPUS
     docker_cleanup: str = DEFAULT_DOCKER_CLEANUP
+    docker_build_timeout: int = DEFAULT_DOCKER_BUILD_TIMEOUT
+    docker_build_args: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def build_args_dict(self) -> dict[str, str]:
+        return dict(self.docker_build_args)
 
 
 @dataclass(frozen=True)
@@ -154,6 +162,8 @@ class Settings:
         """Serialize non-secret configuration for run.json."""
         data = asdict(self)
         data["llm"].pop("api_key", None)
+        # Only serialize build-arg keys (values may contain proxy credentials)
+        data["docker"]["docker_build_args"] = sorted(k for k, _ in self.docker.docker_build_args)
         # Keep top-level keys read by deterministic init checks (cwe/yasa)
         data["cwe_archive_path"] = self.infra.cwe_archive_path
         data["yasa_source_path"] = self.infra.yasa_source_path
@@ -253,6 +263,40 @@ def _validated_choice(env: Mapping[str, str], key: str, choices: tuple[str, ...]
     return raw
 
 
+def _parse_build_args(env: Mapping[str, str], key: str = "VALIDATE_DOCKER_BUILD_ARGS") -> tuple[tuple[str, str], ...]:
+    """Parse docker build args from JSON object or semicolon/newline-separated KEY=VAL pairs.
+
+    A single KEY=VAL value may contain commas (e.g. ``GOPROXY=https://goproxy.cn,direct``).
+    """
+    raw = str(env.get(key, "")).strip()
+    if not raw:
+        return ()
+    parsed: dict[str, str] = {}
+    if raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{key} must be valid JSON object or KEY=VAL entries") from exc
+        if not isinstance(obj, dict):
+            raise ValueError(f"{key} JSON value must be an object")
+        for k, v in obj.items():
+            clean_k = str(k).strip()
+            clean_v = str(v).strip()
+            if clean_k and clean_v:
+                parsed[clean_k] = clean_v
+    else:
+        entries = [part.strip() for part in raw.replace("\n", ";").split(";") if part.strip()]
+        for entry in entries:
+            if "=" not in entry:
+                raise ValueError(f"{key} entry {entry!r} must be in KEY=VALUE format")
+            k, v = entry.split("=", 1)
+            clean_k = k.strip()
+            clean_v = v.strip()
+            if clean_k and clean_v:
+                parsed[clean_k] = clean_v
+    return tuple(sorted(parsed.items()))
+
+
 def load_settings(
     env_file: Path | None = None,
     environ: Mapping[str, str] | None = None,
@@ -341,6 +385,11 @@ def load_settings(
             docker_cleanup=_validated_choice(
                 merged, "VALIDATE_DOCKER_CLEANUP", DOCKER_CLEANUP_MODES, DEFAULT_DOCKER_CLEANUP
             ),
+            docker_build_timeout=max(
+                60,
+                _positive_int(merged, "VALIDATE_DOCKER_BUILD_TIMEOUT", DEFAULT_DOCKER_BUILD_TIMEOUT),
+            ),
+            docker_build_args=_parse_build_args(merged),
         ),
         report_language=get("REPORT_LANGUAGE", DEFAULT_REPORT_LANGUAGE),
         audit_mode=audit_mode,

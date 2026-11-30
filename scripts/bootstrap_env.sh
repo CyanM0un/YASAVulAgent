@@ -59,9 +59,14 @@ fi
 "$ROOT/.venv/bin/python" -V
 
 # ------------------------------------------------------- 2. project install
-log "2/4 editable install"
-uv pip install --python "$ROOT/.venv/bin/python" -e . \
-    || die "dependency installation failed (PyPI unreachable?)"
+log "2/4 editable install (yasa-vulnagent + yasa-mcp)"
+if [ -f "$ROOT/$YASA_SOURCE_PATH/pyproject.toml" ]; then
+    uv pip install --python "$ROOT/.venv/bin/python" -e . -e "$ROOT/$YASA_SOURCE_PATH" \
+        || die "dependency installation failed (PyPI unreachable?)"
+else
+    uv pip install --python "$ROOT/.venv/bin/python" -e . \
+        || die "dependency installation failed (PyPI unreachable?)"
+fi
 
 # ------------------------------------------------- 3. YASA native binaries
 log "3/4 YASA native binaries -> $YASA_BIN_PATH/$YASA_PLATFORM"
@@ -230,9 +235,8 @@ done
 "$PLATFORM_DIR/codegraph/bin/codegraph" --version >/dev/null 2>&1 \
     || log "    note: 'codegraph --version' did not exit 0"
 
-PYTHONPATH="$ROOT/$YASA_SOURCE_PATH/src${PYTHONPATH:+:$PYTHONPATH}" \
-    "$ROOT/.venv/bin/python" -m yasa_mcp --help >/dev/null \
-    || die "yasa_mcp is not importable; check PYTHONPATH=$YASA_SOURCE_PATH/src"
+"$ROOT/.venv/bin/python" -m yasa_mcp --help >/dev/null \
+    || die "yasa_mcp is not importable in .venv; ensure $YASA_SOURCE_PATH is installed editable"
 
 log "OK"
 log "  venv     : $ROOT/.venv"

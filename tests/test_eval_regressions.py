@@ -138,6 +138,15 @@ class _EnvBuildAndSmokeThenExhaustModel:
             if self.step == 100:
                 self.step = 101
                 fid = json.loads(str(messages[1].content))["findings"][0]["finding_id"]
+                exec_id = ""
+                for msg in reversed(messages):
+                    content = str(getattr(msg, "content", ""))
+                    if '"exec_id"' in content:
+                        try:
+                            exec_id = str(json.loads(content).get("exec_id") or "")
+                        except json.JSONDecodeError:
+                            pass
+                        break
                 return AIMessage(
                     content="Record PoC",
                     tool_calls=[
@@ -147,6 +156,7 @@ class _EnvBuildAndSmokeThenExhaustModel:
                             "args": {
                                 "finding_id": fid,
                                 "outcome": "reproduced",
+                                "exec_ids": [exec_id] if exec_id else [],
                                 "poc_command": "echo EXPLOIT_OK",
                                 "raw_output": "EXPLOIT_OK",
                                 "summary": "reproduced",

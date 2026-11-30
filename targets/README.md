@@ -109,7 +109,8 @@ scripts/run_analysis.sh halo --output-dir /path/to/runs/halo
 .venv/bin/yasa-vulnagent report      --run-file <run.json>
 ```
 
-- `validate` 需要可达的 Docker daemon，缺失时该阶段 `blocked`，不会回退到宿主机执行。
+- `validate` 需要可达的 Docker daemon，缺失时该阶段 `blocked`，不会回退到宿主机执行；在受限网络中构建镜像时，可在 `.env` 配置 `VALIDATE_DOCKER_BUILD_TIMEOUT`（默认 `300` 秒）与 `VALIDATE_DOCKER_BUILD_ARGS`（例如 `GOPROXY=https://goproxy.cn,direct`）。
+- CLI 退出码约定：`complete` 与 `partial` 均返回退出码 `0`（批量扫库不中断，需通过 `run.json` 中的 `status` 与各阶段计数判断是否完全通过）；`blocked` 与 `failed` 返回非零退出码 `1`。
 - 建议顺序：`healthchecks`（26MB）→ `miniflux-v2`（39MB）→ `halo`（87MB，Java 文件最多，init 最慢）。
 - 分阶段命令同样受 HOME 限制，手工跑时请先 `export HOME=$PWD/.yasa-home`。
 

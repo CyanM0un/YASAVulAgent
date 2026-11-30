@@ -335,44 +335,59 @@ class TestReviewRegressions(unittest.TestCase):
                         "smoke_summary": "ok",
                     },
                 )
-            forged_model = _ScriptedModel(
-                [
-                    AIMessage(
-                        content="Forging PoC",
-                        tool_calls=[
-                            {
-                                "id": "p1",
-                                "name": "record_poc_result",
-                                "args": {
-                                    "finding_id": fid,
-                                    "outcome": "reproduced",
-                                    "poc_command": "echo fake",
-                                    "raw_output": "forged output",
-                                    "summary": "forged",
-                                },
-                            }
-                        ],
-                    ),
-                    AIMessage(
-                        content="Done",
-                        tool_calls=[{"id": "p2", "name": "agent_finish", "args": {"summary": "done"}}],
-                    ),
-                    AIMessage(
-                        content="Forging confirm",
-                        tool_calls=[
-                            {
-                                "id": "v1",
-                                "name": "submit_validation_verdict",
-                                "args": {"finding_id": fid, "verdict": "confirmed", "rationale": "looks fine"},
-                            }
-                        ],
-                    ),
-                    AIMessage(
-                        content="Done",
-                        tool_calls=[{"id": "v2", "name": "agent_finish", "args": {"summary": "done"}}],
-                    ),
-                ]
-            )
+            class _ForgedRoleModel:
+                model_name = "deepseek-flash"
+
+                def __init__(self) -> None:
+                    self._steps: dict[str, int] = {}
+
+                def bind_tools(self, tools: list[Any]) -> "_ForgedRoleModel":
+                    return self
+
+                def invoke(self, messages: list[Any]) -> AIMessage:
+                    sys_text = str(messages[0].content) if messages else ""
+                    role = "verifier" if "ValidationVerifier" in sys_text else "poc"
+                    step = self._steps.get(role, 0)
+                    self._steps[role] = step + 1
+                    usage = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
+                    if role == "poc":
+                        if step == 0:
+                            return AIMessage(
+                                content="Forging PoC",
+                                tool_calls=[
+                                    {
+                                        "id": "p1",
+                                        "name": "record_poc_result",
+                                        "args": {
+                                            "finding_id": fid,
+                                            "outcome": "reproduced",
+                                            "poc_command": "echo fake",
+                                            "raw_output": "forged output",
+                                            "summary": "forged",
+                                        },
+                                    }
+                                ],
+                                usage_metadata=usage,
+                            )
+                        return AIMessage(
+                            content="Giving up",
+                            usage_metadata=usage,
+                        )
+                    if step == 0:
+                        return AIMessage(
+                            content="Forging confirm",
+                            tool_calls=[
+                                {
+                                    "id": "v1",
+                                    "name": "submit_validation_verdict",
+                                    "args": {"finding_id": fid, "verdict": "confirmed", "rationale": "looks fine"},
+                                }
+                            ],
+                            usage_metadata=usage,
+                        )
+                    return AIMessage(content="Done", usage_metadata=usage)
+
+            forged_model = _ForgedRoleModel()
             ctx_forge = RunContext(
                 settings=Settings(),
                 model=forged_model,

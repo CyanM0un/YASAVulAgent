@@ -57,6 +57,7 @@ class AgentSession:
         transcript_dir: Path | None = None,
         parent_session_id: str = "",
         stop_tools: Iterable[str] = (),
+        require_stop_tool: bool = False,
     ) -> None:
         self.session_id = session_id
         self.name = name
@@ -72,6 +73,7 @@ class AgentSession:
         self.model_semaphore = model_semaphore
         self.parent_session_id = parent_session_id
         self.stop_tools = frozenset(stop_tools)
+        self.require_stop_tool = bool(require_stop_tool)
         self.counter = TokenCounter(str(getattr(model, "model_name", "") or ""))
         self.context = ContextManager(
             self.counter,
@@ -176,6 +178,7 @@ class AgentSession:
                     initial_messages=self.messages if self.messages else None,
                     bound_model=self._bound_model,
                     stop_tools=self.stop_tools,
+                    require_stop_tool=self.require_stop_tool,
                     event_sink=self._emit_event,
                 )
             except Exception as exc:
@@ -250,23 +253,21 @@ class AgentSession:
             SystemMessage(content=_CHECKPOINT_SYSTEM_PROMPT),
             HumanMessage(content=f"Compact this earlier history:\n\n{serialized_history}"),
         ]
-        timeout = min(60.0, float(self.request_timeout or 60.0))
+        timeout = min(120.0, float(self.request_timeout or 120.0))
+        started = time.monotonic()
         try:
             async def _invoke() -> Any:
-                if self.model_semaphore is not None:
-                    async with self.model_semaphore:
-                        return (
-                            await asyncio.to_thread(self.model.invoke, prompt)
-                            if hasattr(self.model, "invoke")
-                            else await self.model.ainvoke(prompt)
-                        )
                 return (
                     await asyncio.to_thread(self.model.invoke, prompt)
                     if hasattr(self.model, "invoke")
                     else await self.model.ainvoke(prompt)
                 )
 
-            resp = await asyncio.wait_for(_invoke(), timeout=timeout)
+            if self.model_semaphore is not None:
+                async with self.model_semaphore:
+                    resp = await asyncio.wait_for(_invoke(), timeout=timeout)
+            else:
+                resp = await asyncio.wait_for(_invoke(), timeout=timeout)
             if self.usage is not None:
                 self.usage.record(
                     stage=f"{self.stage}.compact",
@@ -281,7 +282,13 @@ class AgentSession:
                 )
             return response_text(resp).strip() or None
         except Exception as exc:
-            logger.warning("checkpoint summarization fell back to deterministic mode: %s", exc)
+            logger.warning(
+                "checkpoint summarization fell back to deterministic mode session=%s error_type=%s error=%s elapsed=%.1fs",
+                self.session_id,
+                type(exc).__name__,
+                str(exc) or "(no message)",
+                time.monotonic() - started,
+            )
             return None
 
     def _emit_event(self, event: dict[str, Any]) -> None:

@@ -281,10 +281,13 @@ def run_stage(
             run_file=str(working_state.get("run_file") or ""),
             workspace=workspace,
         )
+        poc_recorded = sum(1 for f in updated_findings if bool((f.get("validation") or {}).get("poc_outcome")))
         counts = {
             "total_eligible": total_eligible,
             "selected": len(updated_findings),
             "deferred_count": deferred_count,
+            "poc_recorded": poc_recorded,
+            "poc_missing": max(0, len(updated_findings) - poc_recorded),
             "confirmed": sum(1 for f in updated_findings if f["validation_status"] == "confirmed"),
             "rejected": sum(1 for f in updated_findings if f["validation_status"] == "rejected"),
             "inconclusive": sum(
@@ -415,7 +418,7 @@ async def _prepare_environment(
             df_path,
             repository,
             image_tag,
-            timeout=min(600, settings.infra.command_timeout * 2),
+            timeout=settings.docker.docker_build_timeout,
             labels={"yasa.run_id": run_id, "yasa.repo": repository.name},
         )
         env_result["last_build_ok"] = bool(res.get("ok"))
@@ -594,6 +597,8 @@ async def _run_validate_async(
         memory=settings.docker.docker_memory,
         cpus=settings.docker.docker_cpus,
         command_timeout=settings.infra.command_timeout,
+        build_timeout=settings.docker.docker_build_timeout,
+        build_args=settings.docker.build_args_dict,
     )
 
     read_cache = ReadCache()
@@ -632,6 +637,7 @@ async def _run_validate_async(
 
     image_tag = str(env_state["image_tag"])
     recorded_poc_execs: list[str] = []
+    poc_recorded_ids: set[str] = set()
 
     # 2. Long-lived PoCAgent (every container call produces a trusted read-only exec_id)
     def get_finding_detail(finding_id: str) -> dict[str, Any]:
@@ -666,20 +672,29 @@ async def _run_validate_async(
             return {"error": f"finding_id {fid!r} is not assigned to this validation run"}
         clean = outcome.strip().lower()
         if clean not in {"reproduced", "not_reproduced", "inconclusive"}:
-            clean = "inconclusive"
-        requested_execs = [e.strip() for e in (exec_ids or []) if str(e).strip()]
-        if not requested_execs and recorded_poc_execs:
-            requested_execs = [recorded_poc_execs[-1]]
-        trusted_execs = workspace.get_executions(requested_execs)
+            return {
+                "error": f"invalid outcome {outcome!r}; use reproduced, not_reproduced, or inconclusive"
+            }
+        clean_summary = summary.strip()
+        if clean == "inconclusive" and len(clean_summary) < 20:
+            return {
+                "error": (
+                    "inconclusive outcome requires a concrete summary (>= 20 chars) explaining why "
+                    "dynamic reproduction could not be completed or proved"
+                )
+            }
+        requested_execs = [str(e).strip() for e in (exec_ids or []) if str(e).strip()]
+        trusted_execs = workspace.get_executions(requested_execs) if requested_execs else []
         if clean in {"reproduced", "not_reproduced"} and not trusted_execs:
             return {
                 "error": (
-                    "cannot record reproduced/not_reproduced without at least one verified exec_id "
-                    "from run_in_container"
-                )
+                    "cannot record reproduced/not_reproduced without explicitly passing at least one "
+                    "verified exec_id returned by run_in_container"
+                ),
+                "recent_exec_ids": recorded_poc_execs[-5:],
             }
         finding = workspace.get_finding(fid) or {}
-        return workspace.update_validation(
+        updated = workspace.update_validation(
             finding_id=fid,
             validation_status="pending_verify",
             payload={
@@ -691,12 +706,30 @@ async def _run_validate_async(
                 "trusted_executions": trusted_execs,
                 "poc_command": (trusted_execs[-1]["command"] if trusted_execs else poc_command)[:4000],
                 "raw_output": (trusted_execs[-1]["output"] if trusted_execs else raw_output)[:8000],
-                "poc_summary": summary[:2000],
+                "poc_summary": clean_summary[:2000],
             },
         )
+        if not updated.get("error"):
+            poc_recorded_ids.add(fid)
+        return {
+            **updated,
+            "recorded_count": len(poc_recorded_ids),
+            "remaining_finding_ids": [f["finding_id"] for f in selected if f["finding_id"] not in poc_recorded_ids],
+        }
 
-    def agent_finish(summary: str) -> dict[str, Any]:
-        return {"status": "finished", "summary": summary.strip()}
+    def poc_agent_finish(summary: str) -> dict[str, Any]:
+        missing = [f["finding_id"] for f in selected if f["finding_id"] not in poc_recorded_ids]
+        if missing:
+            return {
+                "error": (
+                    "cannot finish PoC stage yet: you must call record_poc_result for every assigned finding "
+                    "(with verified exec_ids for reproduced/not_reproduced, or a concrete blocker summary for inconclusive)"
+                ),
+                "missing_finding_ids": missing,
+                "recorded_count": len(poc_recorded_ids),
+                "total_count": len(selected),
+            }
+        return {"status": "finished", "summary": summary.strip(), "recorded_count": len(poc_recorded_ids)}
 
     poc_tools = [
         *FsToolbox(repository, cache=read_cache).langchain_tools(),
@@ -704,7 +737,7 @@ async def _run_validate_async(
         StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect an assigned finding's details."),
         StructuredTool.from_function(func=run_in_container, name="run_in_container", description="Run a PoC command inside the validation Docker container; returns a trusted exec_id."),
         StructuredTool.from_function(func=record_poc_result, name="record_poc_result", description="Attach trusted exec_ids from run_in_container and record PoC outcome for an assigned finding."),
-        StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish PoC execution for all assigned findings."),
+        StructuredTool.from_function(func=poc_agent_finish, name="agent_finish", description="Finish PoC execution only after record_poc_result has been called for all assigned findings."),
     ]
     poc_session = AgentSession(
         session_id="validate-poc",
@@ -725,10 +758,15 @@ async def _run_validate_async(
         model_semaphore=semaphore,
         transcript_dir=artifact_dir / "sessions",
         stop_tools=("agent_finish",),
+        require_stop_tool=True,
     )
+    env_notes = workspace.list_notes(stage="validate.env", limit=3)
+    runtime_recipe = "\n\n".join(str(n.get("content") or "") for n in env_notes if n.get("content"))[:3000]
     poc_prompt = json.dumps(
         {
             "image_tag": image_tag,
+            "smoke_summary": str(env_state.get("smoke_summary") or "")[:1500],
+            "runtime_recipe": runtime_recipe,
             "findings": [
                 {
                     "finding_id": f["finding_id"],
@@ -751,11 +789,50 @@ async def _run_validate_async(
         max_model_calls=max(24, len(selected) * 8),
         finalize_on_exhaustion=True,
     )
+    # Warm continuation turns on the same cached session if any findings were skipped
+    for cont_idx in range(1, 3):
+        missing_poc = [f["finding_id"] for f in selected if f["finding_id"] not in poc_recorded_ids]
+        if not missing_poc or (deadline - time.monotonic()) <= 60.0:
+            break
+        logger.info(
+            "validate.poc warm_continuation attempt=%s/2 recorded=%s/%s missing=%s",
+            cont_idx,
+            len(poc_recorded_ids),
+            len(selected),
+            ",".join(missing_poc),
+        )
+        cont_prompt = json.dumps(
+            {
+                "action": "continue_missing_pocs",
+                "recorded_count": len(poc_recorded_ids),
+                "total_count": len(selected),
+                "missing_finding_ids": missing_poc,
+                "instruction": (
+                    "Validate the remaining findings depth-first, one at a time: run a minimal container PoC "
+                    "via run_in_container and immediately call record_poc_result with the returned exec_ids "
+                    "(or record outcome='inconclusive' with a concrete reason if genuinely non-executable), "
+                    "then call agent_finish."
+                ),
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        await poc_session.run_turn(
+            cont_prompt,
+            task_id=f"validate-poc-cont-{cont_idx}",
+            stage_label="validate.poc",
+            deadline=deadline,
+            max_rounds=max(12, len(missing_poc) * 5),
+            max_model_calls=max(16, len(missing_poc) * 6),
+            finalize_on_exhaustion=True,
+        )
     poc_snap = poc_session.snapshot()
     workspace.upsert_session(poc_snap)
     sessions_snap.append(poc_snap)
 
     # 3. Fresh, context-isolated ValidationVerifier
+    ver_recorded_ids: set[str] = set()
+
     def submit_validation_verdict(finding_id: str, verdict: str, rationale: str) -> dict[str, Any]:
         fid = finding_id.strip()
         if fid not in allowed_ids:
@@ -782,13 +859,25 @@ async def _run_validate_async(
             "verifier_rationale": rationale[:3000],
             "verified_content_hash": current.get("content_hash", ""),
         }
-        return workspace.update_validation(finding_id=fid, validation_status=clean, payload=payload)
+        updated = workspace.update_validation(finding_id=fid, validation_status=clean, payload=payload)
+        if not updated.get("error"):
+            ver_recorded_ids.add(fid)
+        return updated
+
+    def ver_agent_finish(summary: str) -> dict[str, Any]:
+        missing = [f["finding_id"] for f in selected if f["finding_id"] not in ver_recorded_ids]
+        if missing:
+            return {
+                "error": "cannot finish verification yet: submit_validation_verdict is missing for assigned findings",
+                "missing_finding_ids": missing,
+            }
+        return {"status": "finished", "summary": summary.strip()}
 
     ver_tools = [
         *FsToolbox(repository, cache=read_cache).langchain_tools(),
         StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect an assigned finding and its trusted container execution receipts."),
         StructuredTool.from_function(func=submit_validation_verdict, name="submit_validation_verdict", description="Submit the independent final validation verdict (confirmed, rejected, inconclusive)."),
-        StructuredTool.from_function(func=agent_finish, name="agent_finish", description="Finish verification once all findings have verdicts."),
+        StructuredTool.from_function(func=ver_agent_finish, name="agent_finish", description="Finish verification once all findings have verdicts."),
     ]
     ver_session = AgentSession(
         session_id="validate-verifier",
@@ -809,6 +898,7 @@ async def _run_validate_async(
         model_semaphore=semaphore,
         transcript_dir=artifact_dir / "sessions",
         stop_tools=("agent_finish",),
+        require_stop_tool=True,
     )
     ver_prompt = json.dumps(
         {"finding_ids": [f["finding_id"] for f in selected]},
@@ -862,6 +952,8 @@ def run_environment(run_file: Path, *, rebuild: bool = False) -> RunState:
             memory=settings.docker.docker_memory,
             cpus=settings.docker.docker_cpus,
             command_timeout=settings.infra.command_timeout,
+            build_timeout=settings.docker.docker_build_timeout,
+            build_args=settings.docker.build_args_dict,
         )
         workspace = WorkspaceStore(_workspace_path(state))
         try:

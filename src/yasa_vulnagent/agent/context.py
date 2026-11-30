@@ -42,6 +42,7 @@ class ContextManager:
         self.min_savings_ratio = min(0.40, max(0.05, float(min_savings_ratio)))
         self.keep_recent_exchanges = max(1, int(keep_recent_exchanges))
         self._last_compacted_tokens: int = 0
+        self.last_compaction_mode: str = ""
 
     def trigger_tokens(self) -> int:
         return int(self.max_tokens * self.trigger)
@@ -140,6 +141,7 @@ class ContextManager:
         if not drop_units:
             return messages
 
+        self.last_compaction_mode = "llm" if summary_text else "deterministic"
         checkpoint_body = summary_text or _deterministic_checkpoint(drop_units)
         if hint and hint.strip():
             checkpoint_body = f"{checkpoint_body}\n\n## Active Notes\n{hint.strip()}"

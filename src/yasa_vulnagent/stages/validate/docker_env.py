@@ -41,6 +41,23 @@ def git_head(repository: Path) -> str:
         return ""
 
 
+def _decode_stream(data: str | bytes | None) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return str(data)
+
+
+def _clip_head_tail(text: str, *, limit: int = 16_000, head: int = 4_000) -> str:
+    """Keep both the beginning and the tail of long command output so trailing errors are never lost."""
+    if len(text) <= limit:
+        return text
+    tail = max(1_000, limit - head - 48)
+    omitted = len(text) - head - tail
+    return f"{text[:head]}\n... [{omitted} chars omitted] ...\n{text[-tail:]}"
+
+
 class DockerRuntime:
     def __init__(
         self,
@@ -50,12 +67,20 @@ class DockerRuntime:
         memory: str = "2g",
         cpus: float = 2.0,
         command_timeout: int = 300,
+        build_timeout: int = 300,
+        build_args: dict[str, str] | None = None,
     ) -> None:
         self.docker_bin = docker_bin
         self.mirror = mirror.strip().rstrip("/")
         self.memory = memory
         self.cpus = float(cpus)
         self.command_timeout = max(15, int(command_timeout))
+        self.build_timeout = max(60, int(build_timeout))
+        self.build_args: dict[str, str] = {
+            str(k).strip(): str(v).strip()
+            for k, v in (build_args or {}).items()
+            if str(k).strip() and str(v).strip()
+        }
 
     def _exec(
         self,
@@ -81,15 +106,24 @@ class DockerRuntime:
             return {
                 "ok": proc.returncode == 0,
                 "returncode": proc.returncode,
-                "text": combined[:16_000],
+                "text": _clip_head_tail(combined),
             }
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
             if callable(on_timeout):
                 try:
                     on_timeout()
                 except Exception:
                     pass
-            return {"ok": False, "returncode": -1, "error": f"docker command timed out after {t}s", "text": ""}
+            out = redact_secrets(_decode_stream(exc.stdout))
+            err = redact_secrets(_decode_stream(exc.stderr))
+            combined = out if not err else f"{out}\n--- stderr ---\n{err}".strip()
+            return {
+                "ok": False,
+                "returncode": -1,
+                "timed_out": True,
+                "error": f"docker command timed out after {t}s",
+                "text": _clip_head_tail(combined),
+            }
         except OSError as exc:
             return {"ok": False, "returncode": -1, "error": str(exc), "text": ""}
 
@@ -103,6 +137,8 @@ class DockerRuntime:
             "server_version": res["text"].strip(),
             "local_images": local_images[:30],
             "mirror": self.mirror,
+            "build_timeout": self.build_timeout,
+            "configured_build_arg_keys": sorted(self.build_args.keys()),
         }
 
     def list_local_images(self) -> list[str]:
@@ -149,17 +185,24 @@ class DockerRuntime:
         context_dir: Path,
         image_tag: str,
         *,
-        timeout: int = 600,
+        timeout: int | None = None,
         labels: dict[str, str] | None = None,
+        build_args: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        cmd = ["build", "-f", str(dockerfile), "-t", image_tag, "--label", MANAGED_LABEL]
+        cmd = ["build", "--progress=plain", "-f", str(dockerfile), "-t", image_tag, "--label", MANAGED_LABEL]
         for key, value in sorted((labels or {}).items()):
             clean_key = str(key).strip()
             clean_val = str(value).strip()
             if clean_key and clean_val:
                 cmd.extend(["--label", f"{clean_key}={clean_val}"])
+        merged_args = {**self.build_args, **(build_args or {})}
+        for key, value in sorted(merged_args.items()):
+            clean_key = str(key).strip()
+            clean_val = str(value).strip()
+            if clean_key and clean_val:
+                cmd.extend(["--build-arg", f"{clean_key}={clean_val}"])
         cmd.append(str(context_dir))
-        res = self._exec(cmd, timeout=timeout)
+        res = self._exec(cmd, timeout=int(timeout or self.build_timeout))
         if res["ok"]:
             info = self.inspect_image_info(image_tag)
             if info.get("image_id"):
