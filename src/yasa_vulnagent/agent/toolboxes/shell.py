@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -10,31 +11,109 @@ from typing import Any
 from langchain_core.tools import StructuredTool
 
 
-_SECRET_PATTERNS = (
+_HIGH_CONFIDENCE_SECRET_PATTERNS = (
     re.compile(r"(sk-[A-Za-z0-9_-]{12,})"),
-    re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*[:=]\s*['\"]?([^\s'\"]{6,})"),
-    re.compile(r"(?i)(authorization:\s*bearer\s+)([^\s]+)"),
+    re.compile(r"(gh[pousr]_[A-Za-z0-9_]{20,})"),
+    re.compile(r"(github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"(AKIA[0-9A-Z]{16})"),
+    re.compile(r"(AIza[0-9A-Za-z_-]{35})"),
+    re.compile(r"(xox[baprs]-[0-9A-Za-z-]{10,})"),
+)
+_PEM_PRIVATE_KEY_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+)
+_BEARER_TOKEN_RE = re.compile(r"(?i)(authorization:[ \t]*bearer[ \t]+)([^\s'\"<>]{8,})")
+_ASSIGNMENT_SECRET_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])"
+    r"(?P<key>(?:[A-Z0-9_]+_)?(?:api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key))"
+    r"(?P<sep>[ \t]*[:=][ \t]*)"
+    r"(?P<quote>['\"]?)"
+    r"(?P<val>[^\s'\"`$();,{}\[\]]{8,})"
+    r"(?P=quote)"
+)
+_HOST_SECRET_ENV_KEY_RE = re.compile(
+    r"(?i)(?:^|_)(?:api[_-]?key|secret|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|private[_-]?key|password|passwd|credential)$"
+)
+_NON_SECRET_VALUES = frozenset(
+    {
+        "true",
+        "false",
+        "yes",
+        "no",
+        "none",
+        "null",
+        "undefined",
+        "disabled",
+        "enabled",
+        "localhost",
+        "127.0.0.1",
+        "redacted",
+        "<redacted>",
+        "[redacted]",
+        "[redacted_key]",
+        "changeme",
+        "placeholder",
+        "example",
+        "test",
+        "test123",
+    }
 )
 
 
-def redact_secrets(text: str) -> str:
+def _host_env_secret_values() -> list[str]:
+    values: set[str] = set()
+    for key, raw in os.environ.items():
+        if not _HOST_SECRET_ENV_KEY_RE.search(key):
+            continue
+        val = str(raw or "").strip()
+        if len(val) < 8:
+            continue
+        if val.lower() in _NON_SECRET_VALUES:
+            continue
+        if val.startswith(("/", "unix:")):
+            continue
+        values.add(val)
+    return sorted(values, key=len, reverse=True)
+
+
+def _replace_assignment(match: re.Match[str]) -> str:
+    val = match.group("val")
+    low = val.lower()
+    if low in _NON_SECRET_VALUES or (val.startswith("<") and val.endswith(">")):
+        return match.group(0)
+    quote = match.group("quote")
+    return f"{match.group('key')}{match.group('sep')}{quote}[REDACTED]{quote}"
+
+
+def redact_secrets(text: str, *, redact_generic_assignments: bool = True) -> str:
     masked = str(text or "")
-    masked = _SECRET_PATTERNS[0].sub("[REDACTED_KEY]", masked)
-    masked = _SECRET_PATTERNS[1].sub(r"\1=[REDACTED]", masked)
-    masked = _SECRET_PATTERNS[2].sub(r"\1[REDACTED]", masked)
+    if not masked:
+        return masked
+    for env_secret in _host_env_secret_values():
+        if env_secret in masked:
+            masked = masked.replace(env_secret, "[REDACTED_KEY]")
+    masked = _PEM_PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", masked)
+    for pattern in _HIGH_CONFIDENCE_SECRET_PATTERNS:
+        masked = pattern.sub("[REDACTED_KEY]", masked)
+    masked = _BEARER_TOKEN_RE.sub(r"\1[REDACTED]", masked)
+    if redact_generic_assignments:
+        masked = _ASSIGNMENT_SECRET_RE.sub(_replace_assignment, masked)
     return masked
 
 
-def redact_value(value: Any) -> Any:
+def redact_value(value: Any, *, redact_generic_assignments: bool = True) -> Any:
     """Recursively redact secrets inside structured objects BEFORE JSON serialization."""
     if isinstance(value, str):
-        return redact_secrets(value)
+        return redact_secrets(value, redact_generic_assignments=redact_generic_assignments)
     if isinstance(value, dict):
-        return {k: redact_value(v) for k, v in value.items()}
+        return {
+            k: redact_value(v, redact_generic_assignments=redact_generic_assignments)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
-        return [redact_value(item) for item in value]
+        return [redact_value(item, redact_generic_assignments=redact_generic_assignments) for item in value]
     if isinstance(value, tuple):
-        return [redact_value(item) for item in value]
+        return [redact_value(item, redact_generic_assignments=redact_generic_assignments) for item in value]
     return value
 
 

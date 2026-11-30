@@ -735,7 +735,7 @@ async def _run_validate_async(
         *FsToolbox(repository, cache=read_cache).langchain_tools(),
         *MemoryToolbox(workspace, stage="validate.poc", session_id="validate-poc").langchain_tools(),
         StructuredTool.from_function(func=get_finding_detail, name="get_finding_detail", description="Inspect an assigned finding's details."),
-        StructuredTool.from_function(func=run_in_container, name="run_in_container", description="Run a PoC command inside the validation Docker container; returns a trusted exec_id."),
+        StructuredTool.from_function(func=run_in_container, name="run_in_container", description="Run a self-contained PoC command inside a fresh ephemeral validation Docker container (no state persists across calls); returns a trusted exec_id."),
         StructuredTool.from_function(func=record_poc_result, name="record_poc_result", description="Attach trusted exec_ids from run_in_container and record PoC outcome for an assigned finding."),
         StructuredTool.from_function(func=poc_agent_finish, name="agent_finish", description="Finish PoC execution only after record_poc_result has been called for all assigned findings."),
     ]
@@ -785,8 +785,8 @@ async def _run_validate_async(
         task_id="validate-poc",
         stage_label="validate.poc",
         deadline=deadline,
-        max_rounds=max(16, len(selected) * 6),
-        max_model_calls=max(24, len(selected) * 8),
+        max_rounds=max(20, len(selected) * 8),
+        max_model_calls=max(28, len(selected) * 10),
         finalize_on_exhaustion=True,
     )
     # Warm continuation turns on the same cached session if any findings were skipped

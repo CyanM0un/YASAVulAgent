@@ -89,6 +89,7 @@ class DockerRuntime:
         timeout: int | None = None,
         cwd: Path | None = None,
         on_timeout: Any | None = None,
+        redact_generic_assignments: bool = True,
     ) -> dict[str, Any]:
         t = max(10, int(timeout or self.command_timeout))
         try:
@@ -100,8 +101,14 @@ class DockerRuntime:
                 timeout=t,
                 check=False,
             )
-            out = redact_secrets(proc.stdout or "")
-            err = redact_secrets(proc.stderr or "")
+            out = redact_secrets(
+                proc.stdout or "",
+                redact_generic_assignments=redact_generic_assignments,
+            )
+            err = redact_secrets(
+                proc.stderr or "",
+                redact_generic_assignments=redact_generic_assignments,
+            )
             combined = out if not err else f"{out}\n--- stderr ---\n{err}".strip()
             return {
                 "ok": proc.returncode == 0,
@@ -114,8 +121,14 @@ class DockerRuntime:
                     on_timeout()
                 except Exception:
                     pass
-            out = redact_secrets(_decode_stream(exc.stdout))
-            err = redact_secrets(_decode_stream(exc.stderr))
+            out = redact_secrets(
+                _decode_stream(exc.stdout),
+                redact_generic_assignments=redact_generic_assignments,
+            )
+            err = redact_secrets(
+                _decode_stream(exc.stderr),
+                redact_generic_assignments=redact_generic_assignments,
+            )
             combined = out if not err else f"{out}\n--- stderr ---\n{err}".strip()
             return {
                 "ok": False,
@@ -295,4 +308,9 @@ class DockerRuntime:
             logger.warning("docker run timed out; force-removing container %s", container_name)
             self._exec(["rm", "-f", container_name], timeout=15)
 
-        return self._exec(cmd, timeout=timeout, on_timeout=_force_remove)
+        return self._exec(
+            cmd,
+            timeout=timeout,
+            on_timeout=_force_remove,
+            redact_generic_assignments=False,
+        )

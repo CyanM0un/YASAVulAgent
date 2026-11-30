@@ -706,8 +706,8 @@ class WorkspaceStore:
         output: str,
     ) -> dict[str, Any]:
         now = _utc_now()
-        safe_cmd = redact_secrets(command)[:4000]
-        safe_out = redact_secrets(output)[:16_000]
+        safe_cmd = redact_secrets(command, redact_generic_assignments=False)[:4000]
+        safe_out = redact_secrets(output, redact_generic_assignments=False)[:16_000]
         with self._lock:
             count = int(self._conn.execute("SELECT COUNT(*) FROM executions").fetchone()[0])
             exec_id = f"exec-{count + 1:04d}"

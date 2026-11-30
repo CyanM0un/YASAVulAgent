@@ -16,10 +16,12 @@ from langchain_core.tools import StructuredTool
 from langgraph.runtime import Runtime
 
 from yasa_vulnagent.agent.session import AgentSession
+from yasa_vulnagent.agent.toolboxes.shell import redact_secrets
 from yasa_vulnagent.agent.workspace import WorkspaceStore
 from yasa_vulnagent.config import Settings, load_settings
 from yasa_vulnagent.stages.common import record_stage
 from yasa_vulnagent.stages.validate.docker_env import DockerRuntime
+from yasa_vulnagent.stages.validate.node import _load_prompt
 from yasa_vulnagent.stages.validate.node import run_stage as validate_stage
 from yasa_vulnagent.storage import create_run
 from yasa_vulnagent.workflow.state import RunContext
@@ -476,6 +478,91 @@ class TestValidateAndRuntimeResilience(unittest.TestCase):
         self.assertIn("--progress=plain", build_cmd)
         self.assertIn("--build-arg", build_cmd)
         self.assertIn("GOPROXY=https://goproxy.cn,direct", build_cmd)
+
+    def test_redact_secrets_masks_real_secrets_without_corrupting_code_or_multiline_output(self) -> None:
+        # Real secrets (provider keys, bearer tokens, compound assignments, and host env values) MUST be redacted
+        with patch.dict(os.environ, {"CUSTOM_HOST_API_KEY": "HostSecretVal99887766"}):
+            raw = (
+                "provider=sk-1234567890abcdefghijklmnop\n"
+                "github=ghp_1234567890abcdefghij1234567890\n"
+                "aws=AKIAIOSFODNN7EXAMPLE\n"
+                "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\n"
+                "api_key=\"custom_non_sk_key_12345\"\n"
+                "OAUTH2_CLIENT_SECRET='oauth_real_secret_xyz'\n"
+                "leaked_bare=HostSecretVal99887766\n"
+            )
+            masked = redact_secrets(raw)
+            self.assertNotIn("sk-1234567890", masked)
+            self.assertNotIn("ghp_1234567890", masked)
+            self.assertNotIn("AKIAIOSFODNN7EXAMPLE", masked)
+            self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", masked)
+            self.assertNotIn("custom_non_sk_key_12345", masked)
+            self.assertNotIn("oauth_real_secret_xyz", masked)
+            self.assertNotIn("HostSecretVal99887766", masked)
+            # Quote integrity preserved
+            self.assertIn('api_key="[REDACTED]"', masked)
+            self.assertIn("OAUTH2_CLIENT_SECRET='[REDACTED]'", masked)
+
+        # Go source code, shell expansions, multiline output, and synthetic container test recipes MUST NOT be corrupted
+        benign = (
+            'secret: true,\n'
+            'token = r.FormValue("T")\n'
+            'token = username + "/" + token\n'
+            'echo "log_hits_cookie_secret=$(grep -c \'THIRDPARTYSECRETCOOKIE\' /tmp/mf.log)"\n'
+            '=== CONTROL: state-changing POST with session cookie but NO csrf token ===\n'
+            'POST /mark-all-read (no csrf) -> 400\n'
+            'log_hits_cookie_secret=6\n'
+            'log_hits_basic_auth_b64=2\n'
+            'level=DEBUG msg="Making outgoing request"\n'
+            'ADMIN_USERNAME=admin ADMIN_PASSWORD=test123 LISTEN_ADDR=127.0.0.1:8080\n'
+        )
+        self.assertEqual(redact_secrets(benign), benign)
+
+    def test_container_execution_preserves_synthetic_poc_proofs_while_redacting_host_secrets(self) -> None:
+        poc_cmd = (
+            "export ADMIN_PASSWORD='SuperSecretAdminPw-93kd' "
+            "OAUTH2_CLIENT_SECRET='oauth-client-secret-ABCDEF123456' "
+            "YOUTUBE_API_KEY='yt-api-key-QUJDRA'\n"
+            "miniflux --config-dump"
+        )
+        poc_out = (
+            "ADMIN_PASSWORD=SuperSecretAdminPw-93kd\n"
+            "OAUTH2_CLIENT_SECRET=oauth-client-secret-ABCDEF123456\n"
+            "YOUTUBE_API_KEY=yt-api-key-QUJDRA\n"
+            "real_leak=sk-9999999999abcdefghijklmno\n"
+            "host_leak=LiveHostTokenABC123456\n"
+        )
+        with patch.dict(os.environ, {"LLM_API_KEY": "LiveHostTokenABC123456"}):
+            rt = DockerRuntime()
+            fake_proc = subprocess.CompletedProcess(["docker", "run"], 0, stdout=poc_out, stderr="")
+            with patch("yasa_vulnagent.stages.validate.docker_env.subprocess.run", return_value=fake_proc):
+                run_res = rt.run_in_container("test:latest", poc_cmd)
+            self.assertIn("OAUTH2_CLIENT_SECRET=oauth-client-secret-ABCDEF123456", run_res["text"])
+            self.assertIn("YOUTUBE_API_KEY=yt-api-key-QUJDRA", run_res["text"])
+            self.assertNotIn("sk-9999999999", run_res["text"])
+            self.assertNotIn("LiveHostTokenABC123456", run_res["text"])
+
+            with tempfile.TemporaryDirectory() as tmp:
+                with WorkspaceStore(Path(tmp) / "ws.sqlite") as ws:
+                    receipt = ws.record_execution(
+                        stage="validate.poc",
+                        image_tag="test:latest",
+                        command=poc_cmd,
+                        returncode=0,
+                        ok=True,
+                        output=poc_out,
+                    )
+                    self.assertIn("OAUTH2_CLIENT_SECRET='oauth-client-secret-ABCDEF123456'", receipt["command"])
+                    self.assertIn("YOUTUBE_API_KEY=yt-api-key-QUJDRA", receipt["output"])
+                    self.assertNotIn("sk-9999999999", receipt["output"])
+                    self.assertNotIn("LiveHostTokenABC123456", receipt["output"])
+
+    def test_validate_prompts_document_ephemeral_containers_and_tooling(self) -> None:
+        poc_prompt = _load_prompt("poc_agent.md")
+        self.assertIn("fresh ephemeral container", poc_prompt)
+        self.assertIn("Do **NOT** combine unrelated findings", poc_prompt)
+        env_prompt = _load_prompt("env_agent.md")
+        self.assertIn("openssl", env_prompt)
 
 
 if __name__ == "__main__":
