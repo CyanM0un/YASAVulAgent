@@ -1,0 +1,290 @@
+{
+  "project_id": "emissary",
+  "repo": "NationalSecurityAgency/emissary",
+  "snapshot_tag": "8.23.0",
+  "snapshot_sha": "c77ede238fd527a379acbc31e215f5a2b24ea348",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-54442",
+      "ghsa_id": "GHSA-c6q7-wqw2-h65w",
+      "published_at": "2026-10-30",
+      "title": "Incomplete fix for CVE-2026-35571: SSRF in NationalSecurityAgency/emissary",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "< 8.51.0",
+      "fixed_version": "8.51.0",
+      "fix_commits": [
+        "e0179f7558cfb09a5bbc63a2f9fcb50f899768f6",
+        "e2078417464b9004620dde28dcbca2f73ea06c13"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/emissary/server/mvc/NavAction.java",
+          "functions": [
+            "nav",
+            "convert"
+          ],
+          "line_ranges": [
+            [
+              3,
+              8
+            ],
+            [
+              12,
+              20
+            ],
+            [
+              44,
+              50
+            ],
+            [
+              93,
+              104
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The URL validation regex `^(https?:/)?/.*` added to emissary's `NavAction.java` allows protocol-relative URLs (`//evil.com/...`) and single-slash scheme variants (`http:/evil.com`) to bypass validation, enabling SSRF and open redirect attacks. - **Ecosystem:** Maven",
+      "reference_urls": [
+        "https://github.com/NationalSecurityAgency/emissary/security/advisories/GHSA-c6q7-wqw2-h65w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-35571",
+      "ghsa_id": "GHSA-cpm7-cfpx-3hvp",
+      "published_at": "2026-04-06",
+      "title": "Stored XSS via Navigation Template Link Injection",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 8.38.0",
+      "fixed_version": "8.39.0",
+      "fix_commits": [
+        "e2078417464b9004620dde28dcbca2f73ea06c13"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/emissary/server/mvc/NavAction.java",
+          "functions": [
+            "nav",
+            "setNavButtons"
+          ],
+          "line_ranges": [
+            [
+              8,
+              23
+            ],
+            [
+              39,
+              44
+            ],
+            [
+              77,
+              83
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Mustache navigation templates interpolated configuration-controlled link values directly into `href` attributes without URL scheme validation. An administrator",
+      "reference_urls": [
+        "https://github.com/NationalSecurityAgency/emissary/security/advisories/GHSA-cpm7-cfpx-3hvp"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-35581",
+      "ghsa_id": "GHSA-6c37-7w4p-jg9v",
+      "published_at": "2026-04-06",
+      "title": "Command Injection via PLACE_NAME Configuration in Executrix",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-78"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 8.38.0",
+      "fixed_version": "8.39.0",
+      "fix_commits": [
+        "5b909b5b8ae9da88ccf2a9a10fc2251607ab7ea6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/emissary/util/shell/Executrix.java",
+          "functions": [
+            "configure"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              74,
+              79
+            ],
+            [
+              129,
+              141
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `Executrix` utility class constructed shell commands by concatenating configuration-derived values — including the `PLACE_NAME` parameter — with",
+      "reference_urls": [
+        "https://github.com/NationalSecurityAgency/emissary/security/advisories/GHSA-6c37-7w4p-jg9v"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-35582",
+      "ghsa_id": "GHSA-3p24-9x7v-7789",
+      "published_at": "2026-04-10",
+      "title": "OS Command Injection via Unvalidated `IN_FILE_ENDING` / `OUT_FILE_ENDING` in `Executrix`",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-78",
+        "CWE-116"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 8.42.0",
+      "fixed_version": "8.43.0",
+      "fix_commits": [
+        "1faf33f2494c0128f250d7d2e8f2da99bbd32ae8"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/emissary/util/shell/Executrix.java",
+          "functions": [
+            "configure",
+            "cleanPlaceName",
+            "getInFileEnding",
+            "getOutFileEnding"
+          ],
+          "line_ranges": [
+            [
+              77,
+              82
+            ],
+            [
+              118,
+              125
+            ],
+            [
+              149,
+              154
+            ],
+            [
+              1174,
+              1180
+            ],
+            [
+              1192,
+              1198
+            ]
+          ]
+        }
+      ],
+      "root_cause": "`Executrix.getCommand()` constructs shell commands by substituting temporary file paths directly into a `/bin/sh -c` string with no escaping. The `IN_FILE_ENDING` and `OUT_FILE_ENDING` configuration keys flow into those paths unmodified. A place author who sets either key to a sh",
+      "reference_urls": [
+        "https://github.com/NationalSecurityAgency/emissary/security/advisories/GHSA-3p24-9x7v-7789"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-35583",
+      "ghsa_id": "GHSA-hxf2-gm22-7vcm",
+      "published_at": "2026-04-06",
+      "title": "Path Traversal via Blacklist Bypass in Configuration API",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-22"
+      ],
+      "yasa_category": "files_paths_archives_uploads",
+      "vuln_group": "injection",
+      "affected_range": "<= 8.38.0",
+      "fixed_version": "8.39.0",
+      "fix_commits": [
+        "33d260d2cfbccc626c7b4c945496dd3832135736"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/emissary/server/api/Configs.java",
+          "functions": [
+            "getEmissaryConfigDetailed"
+          ],
+          "line_ranges": [
+            [
+              23,
+              28
+            ],
+            [
+              32,
+              37
+            ],
+            [
+              123,
+              129
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The configuration API endpoint (`/api/configuration/{name}`) validated configuration names using a blacklist approach that checked for `\\`, `/`, `..`,",
+      "reference_urls": [
+        "https://github.com/NationalSecurityAgency/emissary/security/advisories/GHSA-hxf2-gm22-7vcm"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-27508",
+      "ghsa_id": "GHSA-hw43-fcmm-3m5g",
+      "published_at": "2025-03-05",
+      "title": "Use of a Broken or Risky Cryptographic Algorithm",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-327"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<=8.23.0",
+      "fixed_version": "8.24.0",
+      "fix_commits": [
+        "da3a81a8977577597ff2a944820a5ae4e9762368"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/emissary/kff/ChecksumCalculator.java",
+          "functions": [
+            "ChecksumCalculator"
+          ],
+          "line_ranges": [
+            [
+              16,
+              27
+            ],
+            [
+              37,
+              54
+            ],
+            [
+              61,
+              67
+            ],
+            [
+              81,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The ChecksumCalculator class within  allows for hashing and checksum generation, but it includes or defaults to algorithms that are no longer recommended for secure cryptographic use cases (e.g., SHA-1, CRC32, and SSDEEP). These algorithms, while possibly valid for certain non-se",
+      "reference_urls": [
+        "https://github.com/NationalSecurityAgency/emissary/security/advisories/GHSA-hw43-fcmm-3m5g"
+      ]
+    }
+  ]
+}

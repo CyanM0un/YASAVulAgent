@@ -1,0 +1,1139 @@
+{
+  "project_id": "mantisbt",
+  "repo": "mantisbt/mantisbt",
+  "snapshot_tag": "release-2.27.3",
+  "snapshot_sha": "c4270e146d12aaeb32c132a368f937f18f3c0df3",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-62944",
+      "ghsa_id": "GHSA-h2wf-967x-gxvw",
+      "published_at": "2026-07-15",
+      "title": "Stored XSS in print_all_bug_page_word.php",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "bdd0e364f62759de272dfd4c89b4f51d27be9daa"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "print_all_bug_page_word.php",
+          "line_ranges": [
+            [
+              471,
+              495
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A missing output encoding call in print_all_bug_page_word.php allows any authenticated user to inject arbitrary HTML into an IMG tag's *alt* attribute via an image attachment with a crafted filename such as `probe.\" onload=\"alert(1)`. When any user views the HTML export page (pri",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-h2wf-967x-gxvw"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-52883",
+      "ghsa_id": "GHSA-4vpf-w7qv-5h3q",
+      "published_at": "2026-07-15",
+      "title": "Injection of TIME_TRACKING and REMINDER Notes via REST and SOAP APIs",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-20"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "de2f71fd88746e963386c214c3ae65a3c4c851b7"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_issue_api.php",
+          "functions": [
+            "mc_issue_update"
+          ],
+          "line_ranges": [
+            [
+              1219,
+              1230
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Unvalidated note_type Parameter in mc_issue_update SOAP Endpoint Allows creation of TIME_TRACKING and REMINDER Notes. The SOAP path passes the user-supplied note_type integer directly to bugnote_add() without validating that the user is authorized to create that type of note. If",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-4vpf-w7qv-5h3q"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-52882",
+      "ghsa_id": "GHSA-3v2j-6fw9-f57c",
+      "published_at": "2026-07-15",
+      "title": "Issue update via REST and SOAP API accepts unreleased Product Version from Updaters",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "17072d4c322c85f7135ebec3417a6d90b525d12f",
+        "4cfa980d9ed086ee6bbeb34c2450724dcec4c8bb"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_issue_api.php",
+          "functions": [
+            "mc_issue_update"
+          ],
+          "line_ranges": [
+            [
+              1156,
+              1162
+            ]
+          ]
+        },
+        {
+          "file_path": "bug_update.php",
+          "functions": [
+            "get_valid_version"
+          ],
+          "line_ranges": [
+            [
+              42,
+              47
+            ],
+            [
+              326,
+              331
+            ]
+          ]
+        },
+        {
+          "file_path": "core/commands/IssueAddCommand.php",
+          "functions": [
+            "validate"
+          ],
+          "line_ranges": [
+            [
+              277,
+              282
+            ]
+          ]
+        },
+        {
+          "file_path": "core/version_api.php",
+          "functions": [
+            "set_from_db_row",
+            "version_should_show_product_version"
+          ],
+          "line_ranges": [
+            [
+              156,
+              161
+            ],
+            [
+              758,
+              760
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Users below _report_issues_for_unreleased_versions_threshold_ can assign unreleased product versions. - https://github.com/mantisbt/mantisbt/commit/17072d4c322c85f7135ebec3417a6d90b525d12f",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-3v2j-6fw9-f57c"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-52881",
+      "ghsa_id": "GHSA-vcrw-4xvv-jh49",
+      "published_at": "2026-07-15",
+      "title": "Reflected XSS in admin/install.php via unescaped printf ",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "297773fbb238c39a153bd888431b41a176132098"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "admin/install.php",
+          "functions": [
+            "function_exists"
+          ],
+          "line_ranges": [
+            [
+              767,
+              773
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT 2.28.3 and earlier contains six reflected XSS injection points in `/admin/install.php`. User-supplied parameters are echoed into HTML without escaping via an unescaped printf format string. No authentication is required. A Content Security Policy (script-src 'self') prev",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-vcrw-4xvv-jh49"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-49280",
+      "ghsa_id": "GHSA-m7ph-9558-mrx3",
+      "published_at": "2026-07-15",
+      "title": "REST & SOAP API unauthorized Issue status change",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 2.8.0, <= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "2d3a5537605487a1ec5178aba9fe9b5623b6a4e0"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_issue_api.php",
+          "functions": [
+            "mc_issue_update"
+          ],
+          "line_ranges": [
+            [
+              1084,
+              1100
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A MantisBT user having *$g_update_bug_threshold* (UPDATER by default) can change an Issue's Status via REST and SOAP API, even if the *$g_set_status_threshold* config is set to a higher level (DEVELOPER by default). Unauthorized change in Issue workflow.",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-m7ph-9558-mrx3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-52847",
+      "ghsa_id": "GHSA-77x8-3v3h-hrhv",
+      "published_at": "2026-07-15",
+      "title": "Reflected XSS in admin/install.php via print_test_result()",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "0f32ceabadc745239754962df91a51d5d51e3fd7",
+        "f2191a0d8ce438bf74171d496cf721dae025a5c0"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "admin/install.php",
+          "functions": [
+            "print_test_result"
+          ],
+          "line_ranges": [
+            [
+              66,
+              72
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT 2.28.3 and earlier contains six reflected XSS injection points in `/admin/install.php`. User-supplied parameters are echoed into HTML without escaping via print_test_result(). No authentication is required. A Content Security Policy (script-src 'self') prevents inline Ja",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-77x8-3v3h-hrhv"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-49273",
+      "ghsa_id": "GHSA-v84x-qvhg-f36r",
+      "published_at": "2026-07-15",
+      "title": "Remote Code Execution via eval() Class Hoisting in adm_config_set.php",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-95"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 1.3.0, <= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "78c0af63d1fe0118004744cab21ca3bf2cea0f5c"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/classes/Tokenizer.class.php",
+          "line_ranges": [
+            [
+              48,
+              65
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT 2.28.3 and earlier contains a remote code execution vulnerability in the admin \"Manage Configuration\" feature (adm_config_set.php). When setting a configuration value with a non-string type (integer, float, complex), the value is passed through ConfigParser -> Tokenizer,",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-v84x-qvhg-f36r"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-47156",
+      "ghsa_id": "GHSA-c2xg-qjqw-2v98",
+      "published_at": "2026-07-15",
+      "title": "SOAP API Authentication Bypass with Privilege Escalation to Administrator",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-287",
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 2.28.4",
+      "fixed_version": "2.29.0",
+      "fix_commits": [
+        "e3571c319b1721b41b0dc4b5b5203cbdcbe0c2ee",
+        "c494f763305a398e8bbda6903b34d8d1d94eb714"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_api.php",
+          "functions": [
+            "mci_check_login"
+          ],
+          "line_ranges": [
+            [
+              483,
+              489
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT 2.28.3 and earlier contains a critical authentication bypass in the SOAP API's mci_check_login() function. Any user knowing any valid cookie_string can authenticate as any other user (knowing their username), including the administrator, without knowing the target's pass",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-c2xg-qjqw-2v98"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-47142",
+      "ghsa_id": "GHSA-mw6p-33vw-46cc",
+      "published_at": "2026-07-15",
+      "title": "SQL Injection via history_order Configuration Value",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.3",
+      "fixed_version": "2.28.4",
+      "fix_commits": [
+        "6ad20bea2e01f33c6e4170775ae4d9dbe2c75325"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/history_api.php",
+          "functions": [
+            "history_query_result"
+          ],
+          "line_ranges": [
+            [
+              225,
+              230
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT 2.28.3 and earlier versions contains a SQL injection vulnerability in core/history_api.php. The history_order configuration value is concatenated directly into a SQL ORDER BY clause without any sanitisation, parameterization, or validation against a whitelist. An adminis",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-mw6p-33vw-46cc"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-44657",
+      "ghsa_id": "GHSA-p6fr-rxq7-xcg8",
+      "published_at": "2026-05-09",
+      "title": "Stored XSS in File Download",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "26647b2e68ba30b9d7987d4e03d7a16416684bc2"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "file_download.php",
+          "line_ranges": [
+            [
+              196,
+              201
+            ],
+            [
+              206,
+              213
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Using *show_inline=1* parameter and a valid *file_show_inline_token* CSRF token on file_download.php, an attacker can execute code by uploading a crafted XHTML attachment referencing a JavaScript attachment. Cross-site scripting",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-p6fr-rxq7-xcg8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-44655",
+      "ghsa_id": "GHSA-7mqj-8gj2-cg59",
+      "published_at": "2026-05-09",
+      "title": "Stored XSS on Move Attachments Admin Page",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 1.3.0, <= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "5cb4b469295889f5d2b01677c9bf82c143e0fdaa"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "admin/move_attachments_page.php",
+          "functions": [
+            "get_attachment_stats"
+          ],
+          "line_ranges": [
+            [
+              163,
+              169
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Unescaped Project Name allows an attacker that can set it (which typically requires manager or administrator access level) to inject HTML in Move Attachments admin page. Cross-site scripting (XSS).",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-7mqj-8gj2-cg59"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-42071",
+      "ghsa_id": "GHSA-pw5x-2mf9-3xc8",
+      "published_at": "2026-05-09",
+      "title": "Private Bugnote Attachment Content Leak via REST API",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 2.23.0, <= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "029d9d203d9e4ae96b3e59d552fa7395cc1e5071"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_file_api.php",
+          "functions": [
+            "mci_file_get"
+          ],
+          "line_ranges": [
+            [
+              23,
+              44
+            ],
+            [
+              222,
+              227
+            ],
+            [
+              231,
+              237
+            ]
+          ]
+        },
+        {
+          "file_path": "core/file_api.php",
+          "functions": [
+            "file_can_view_bugnote_attachments",
+            "file_can_download_bug_attachments"
+          ],
+          "line_ranges": [
+            [
+              309,
+              315
+            ],
+            [
+              330,
+              344
+            ]
+          ]
+        },
+        {
+          "file_path": "file_download.php",
+          "line_ranges": [
+            [
+              123,
+              129
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A missing authorization check in MantisBT's file visibility function allows any authenticated user (REPORTER+) to download attachments on private bugnotes they should not be able to access, via the REST API endpoint GET /api/rest/issues/{id}/files and SOAP API mc_issue_attachment",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-pw5x-2mf9-3xc8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-42070",
+      "ghsa_id": "GHSA-pq86-j2c2-47f6",
+      "published_at": "2026-05-09",
+      "title": "Authorization Bypass in Bugnote Editing via Issue Update API",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-863"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "6e58fae4f22efdc3987f903c8ba2611de17a9435"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_issue_api.php",
+          "functions": [
+            "mc_issue_update"
+          ],
+          "line_ranges": [
+            [
+              1173,
+              1178
+            ],
+            [
+              1183,
+              1188
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The mc_issue_update() function in MantisBT allows users having *update_bug_threshold* access (UPDATER, with default settings) to edit, change view state, and modify time tracking on bugnotes belonging to other users — bypassing the default DEVELOPER (level 55) threshold required",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-pq86-j2c2-47f6"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-41897",
+      "ghsa_id": "GHSA-j7v9-f46r-2rp4",
+      "published_at": "2026-05-09",
+      "title": "Reflected XSS in Rendering Dynamic Custom Textarea Field",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 1.0.0, <= 2.28.2",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "c885af13f0b8596714ffe11df757c09f35fbd8f4"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/date_api.php",
+          "functions": [
+            "print_year_range_option_list"
+          ],
+          "line_ranges": [
+            [
+              303,
+              348
+            ]
+          ]
+        },
+        {
+          "file_path": "core/filter_form_api.php",
+          "functions": [
+            "print_filter_custom_field",
+            "print_filter_custom_field_date"
+          ],
+          "line_ranges": [
+            [
+              2082,
+              2092
+            ],
+            [
+              2300,
+              2306
+            ]
+          ]
+        },
+        {
+          "file_path": "return_dynamic_filters.php",
+          "functions": [
+            "return_dynamic_filters_prepend_headers"
+          ],
+          "line_ranges": [
+            [
+              35,
+              42
+            ],
+            [
+              103,
+              108
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Lack of validation of filter_target parameter on return_dynamic_filters.php (normally used as an AJAX in View Issues Page) allows an attacker to inject arbitrary HTML if the target is a TEXTAREA custom field. Cross-site scripting (XSS)",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-j7v9-f46r-2rp4"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-40607",
+      "ghsa_id": "GHSA-f633-865q-2mhh",
+      "published_at": "2026-05-09",
+      "title": "Stored XSS in Saved-Filter Owner Column",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 2.1.0, <= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "44f490bcf20fd491c1b8f3fc9dd041d8c2a30010"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "manage_filter_page.php",
+          "functions": [
+            "table_print_filter_row"
+          ],
+          "line_ranges": [
+            [
+              107,
+              113
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Incorrect escaping of a saved filter's owner allows an attacker to inject arbitrary HTML on systems where $g_show_user_realname = ON. Cross-site scripting (XSS).",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-f633-865q-2mhh"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-40598",
+      "ghsa_id": "GHSA-6jh4-47v2-4g37",
+      "published_at": "2026-05-09",
+      "title": "Potential Referer-Based Reflected HTML Injection / XSS in Tag Update Page",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "b1ebc57763f104eb5f541b7b4d1ce6948168abd9"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "tag_update_page.php",
+          "line_ranges": [
+            [
+              103,
+              109
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Improper escaping of the redirection page (retrieved from the request's *Referer* header) allows an attacker to inject HTML. While this is generally not directly actionable as modern browsers will URL-encode special characters, on some specific server configurations this could po",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-6jh4-47v2-4g37"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-40597",
+      "ghsa_id": "GHSA-9c3j-xm6v-j7j3",
+      "published_at": "2026-05-09",
+      "title": "Content Security Policy bypass via attachments",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79",
+        "CWE-358"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "9e3bee2e7b909f4e3596985892b8bc8bee9e0bfe"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "file_download.php",
+          "line_ranges": [
+            [
+              196,
+              201
+            ],
+            [
+              206,
+              215
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Given any pre-existing XSS / HTML injection vulnerability, an attacker can bypass the Content Security Policy's _script-src_ directive by uploading a crafted attachment to any issue that, when accessed via the _file_download.php_ link, will be downloaded with a valid JavaScript M",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-9c3j-xm6v-j7j3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-40596",
+      "ghsa_id": "GHSA-j3v9-553h-x28j",
+      "published_at": "2026-05-09",
+      "title": "XSS leading to account takeover via updating a user's font family preference",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 2.11.0, <= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "9e8409cdd979eba86ef532756fc47c1d8112d22d"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "account_prefs_update.php",
+          "line_ranges": [
+            [
+              36,
+              41
+            ],
+            [
+              79,
+              92
+            ],
+            [
+              112,
+              121
+            ],
+            [
+              124,
+              135
+            ]
+          ]
+        },
+        {
+          "file_path": "core/helper_api.php",
+          "functions": [
+            "helper_get_root_domain"
+          ],
+          "line_ranges": [
+            [
+              997,
+              999
+            ]
+          ]
+        },
+        {
+          "file_path": "core/layout_api.php",
+          "functions": [
+            "layout_head_css"
+          ],
+          "line_ranges": [
+            [
+              314,
+              319
+            ]
+          ]
+        },
+        {
+          "file_path": "core/print_api.php",
+          "functions": [
+            "print_language_option_list"
+          ],
+          "line_ranges": [
+            [
+              1196,
+              1209
+            ]
+          ]
+        },
+        {
+          "file_path": "login.php",
+          "line_ranges": [
+            [
+              43,
+              48
+            ],
+            [
+              51,
+              56
+            ]
+          ]
+        },
+        {
+          "file_path": "login_page.php",
+          "functions": [
+            "debug_setting_message"
+          ],
+          "line_ranges": [
+            [
+              226,
+              232
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Any authenticated user can inject arbitrary HTML via updating their account's font family. Cross-site scripting.",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-j3v9-553h-x28j"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-39960",
+      "ghsa_id": "GHSA-qj6w-v29q-4rgx",
+      "published_at": "2026-05-09",
+      "title": "Stored XSS in Custom Field Textarea Values",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "5fec0f448b7a7d7d539a6adb6dccceac4e4e4ab7"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/cfdefs/cfdef_standard.php",
+          "functions": [
+            "cfdef_input_textarea"
+          ],
+          "line_ranges": [
+            [
+              495,
+              501
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Improper escaping of a textarea custom field's contents in the Update Issue page (bug_update_page.php) allows an attacker to inject HTML and, if CSP settings permit, execute arbitrary JavaScript when the page is loaded. Session theft leading to admin account takeover, full projec",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-qj6w-v29q-4rgx"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-34970",
+      "ghsa_id": "GHSA-crmx-4p49-46m2",
+      "published_at": "2026-05-09",
+      "title": "Bugnote Revision Page Leaks Private Issue Metadata After Issue Access Is Revoked",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "71df1f67e05b2050cd4bd87839e6cc13747cf03f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/access_api.php",
+          "functions": [
+            "access_can_view_bug_revisions",
+            "access_can_view_bugnote_revisions"
+          ],
+          "line_ranges": [
+            [
+              975,
+              981
+            ],
+            [
+              990,
+              1001
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT allows a bugnote author to access the note's Revisions page after losing access to the parent private issue. Disclosure of the private Issue's Id and Summary. The bugnote full revision body remains secure.",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-crmx-4p49-46m2"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-34754",
+      "ghsa_id": "GHSA-h4x5-gvx6-3rwc",
+      "published_at": "2026-05-09",
+      "title": "Authorization Bypass Allows Uploading Attachments to Private Issues via REST API",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "b262b4d2835b81394d75356dead66e52a6275206"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/file_api.php",
+          "functions": [
+            "file_allow_bug_upload"
+          ],
+          "line_ranges": [
+            [
+              1178,
+              1184
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT allows an authenticated user to upload attachments to private Issues they are not authorized to access. - b262b4d2835b81394d75356dead66e52a6275206",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-h4x5-gvx6-3rwc"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-34744",
+      "ghsa_id": "GHSA-rmp5-5jj7-gmvf",
+      "published_at": "2026-05-09",
+      "title": "Authorization bypass allows reading attachments after losing access to a private issue",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "de7bdeec36de066235e38a77bf056917d951c84d"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/commands/IssueFileGetCommand.php",
+          "functions": [
+            "__construct",
+            "validate"
+          ],
+          "line_ranges": [
+            [
+              55,
+              60
+            ],
+            [
+              64,
+              70
+            ]
+          ]
+        },
+        {
+          "file_path": "core/file_api.php",
+          "functions": [
+            "file_bug_has_attachments"
+          ],
+          "line_ranges": [
+            [
+              238,
+              243
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MantisBT permits a user to list and download their own attachments from an Issue created by another user, even after that Issue becomes private and direct access to it is denied. The loss of confidentiality caused by this vulnerability is minimal, considering that only the attach",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-rmp5-5jj7-gmvf"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-34579",
+      "ghsa_id": "GHSA-ggw7-9675-6v4v",
+      "published_at": "2026-05-09",
+      "title": "Authorization bypass in private issue monitoring",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-201"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 2.26.1, <= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "0a93267deba445fb9d15250c16e6fdb1246ffa65"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/commands/MonitorAddCommand.php",
+          "functions": [
+            "__construct",
+            "validate"
+          ],
+          "line_ranges": [
+            [
+              14,
+              19
+            ],
+            [
+              53,
+              59
+            ],
+            [
+              78,
+              104
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Using a crafted POST request to bug_monitor_add.php, a user with project-level access can add themselves as a monitor for a private issue they do not have access to. Despite displaying an Access Denied error, the application accepts the request and creates a monitor relationship",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-ggw7-9675-6v4v"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-34463",
+      "ghsa_id": "GHSA-fvjf-68wh-rwp2",
+      "published_at": "2026-05-09",
+      "title": "Stored HTML Injection/XSS in Clone Issue Form",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "df22697ae497ddd93f3d9132fdf4979db8d081cd"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "bug_report_page.php",
+          "line_ranges": [
+            [
+              278,
+              284
+            ]
+          ]
+        }
+      ],
+      "root_cause": "When cloning an issue originating from a Project other than the current one, the clone form (bug_report_page.php) prepends the source Project name before the category selector without proper escaping, allowing an attacker able to to inject HTML if they can set the Project's name",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-fvjf-68wh-rwp2"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-34390",
+      "ghsa_id": "GHSA-frf7-jhp9-jxm6",
+      "published_at": "2026-05-09",
+      "title": "Privilege Escalation from Manager to Project-level Administrator",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.2",
+      "fix_commits": [
+        "69e0180f180ed5acf48a8d281a73683a7bf32461"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/commands/ProjectUsersAddCommand.php",
+          "functions": [
+            "validate"
+          ],
+          "line_ranges": [
+            [
+              102,
+              107
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Insufficient access control checks in _ProjectUsersAddCommand_ (used in *manage_proj_user_add.php* and REST API endpoint `PUT /project/{id}/users`) allows users having *manage_project_threshold* access level (*manager* by default) to grant project-level *administrator* access to",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-frf7-jhp9-jxm6"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-30849",
+      "ghsa_id": "GHSA-phrq-pc6r-f6gh",
+      "published_at": "2026-03-23",
+      "title": "Authentication bypass vulnerability in the MantisBT SOAP API on MySQL",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-305"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 2.28.1",
+      "fixed_version": "2.28.1",
+      "fix_commits": [
+        "b349e5c890eeda9bd82e7c7e14479853f8a30d9f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/soap/mc_api.php",
+          "functions": [
+            "mci_is_mantis_offline",
+            "mci_check_login"
+          ],
+          "line_ranges": [
+            [
+              449,
+              461
+            ],
+            [
+              468,
+              478
+            ],
+            [
+              487,
+              493
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Mantis Bug Tracker instances running on MySQL and compatible databases are affected by an authentication bypass vulnerability in the SOAP API, as a result of improper type checking on the password parameter. Other database backends are not affected, as they do not perform implici",
+      "reference_urls": [
+        "https://github.com/mantisbt/mantisbt/security/advisories/GHSA-phrq-pc6r-f6gh"
+      ]
+    }
+  ]
+}

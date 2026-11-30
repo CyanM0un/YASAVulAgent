@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "YASAVulAgent Real-World CVE Benchmark Schema",
+  "version": 1,
+  "definitions": {
+    "language": {
+      "type": "string",
+      "enum": ["Java", "PHP"]
+    },
+    "vuln_group": {
+      "type": "string",
+      "enum": ["injection", "info_leak", "logic_auth"]
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["critical", "high", "medium", "low"]
+    },
+    "yasa_category": {
+      "type": "string",
+      "enum": [
+        "identity_authentication_authorization",
+        "injection_interpretation",
+        "files_paths_archives_uploads",
+        "network_protocol_boundaries",
+        "parsing_deserialization_representation",
+        "secrets_sensitive_data",
+        "state_workflow_business_logic",
+        "resource_exhaustion_availability",
+        "configuration_dependency_supply_chain",
+        "native_binary_unsafe_memory",
+        "open_exploration"
+      ]
+    },
+    "sha40": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "vulnerable_location": {
+      "type": "object",
+      "required": ["file_path"],
+      "properties": {
+        "file_path": { "type": "string", "minLength": 1 },
+        "functions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "line_ranges": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "cve_entry": {
+      "type": "object",
+      "required": [
+        "cve_id",
+        "published_at",
+        "title",
+        "severity",
+        "cwe_ids",
+        "yasa_category",
+        "vuln_group",
+        "affected_range",
+        "fixed_version",
+        "fix_commits",
+        "vulnerable_locations",
+        "root_cause",
+        "reference_urls"
+      ],
+      "properties": {
+        "cve_id": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$" },
+        "ghsa_id": { "type": "string" },
+        "published_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}" },
+        "title": { "type": "string", "minLength": 1 },
+        "severity": { "$ref": "#/definitions/severity" },
+        "cwe_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^CWE-[0-9]+$" }
+        },
+        "yasa_category": { "$ref": "#/definitions/yasa_category" },
+        "vuln_group": { "$ref": "#/definitions/vuln_group" },
+        "affected_range": { "type": "string", "minLength": 1 },
+        "fixed_version": { "type": "string", "minLength": 1 },
+        "fix_commits": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/sha40" }
+        },
+        "vulnerable_locations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/vulnerable_location" }
+        },
+        "entry_point": { "type": "string" },
+        "root_cause": { "type": "string", "minLength": 1 },
+        "preconditions": { "type": "string" },
+        "reference_urls": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "ground_truth_file": {
+      "type": "object",
+      "required": ["project_id", "repo", "snapshot_tag", "snapshot_sha", "cves"],
+      "properties": {
+        "project_id": { "type": "string", "minLength": 1 },
+        "repo": { "type": "string", "minLength": 3 },
+        "snapshot_tag": { "type": "string", "minLength": 1 },
+        "snapshot_sha": { "$ref": "#/definitions/sha40" },
+        "cves": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/definitions/cve_entry" }
+        }
+      }
+    },
+    "registry_project": {
+      "type": "object",
+      "required": [
+        "id",
+        "repo",
+        "url",
+        "language",
+        "framework",
+        "local_dir",
+        "ground_truth",
+        "snapshot",
+        "docker",
+        "cve_count",
+        "vuln_group_counts"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "repo": { "type": "string", "minLength": 3 },
+        "url": { "type": "string", "minLength": 10 },
+        "language": { "$ref": "#/definitions/language" },
+        "framework": { "type": "string", "minLength": 1 },
+        "local_dir": { "type": "string", "minLength": 1 },
+        "ground_truth": { "type": "string", "minLength": 1 },
+        "snapshot": {
+          "type": "object",
+          "required": ["tag", "pinned_sha", "committed_at"],
+          "properties": {
+            "tag": { "type": "string", "minLength": 1 },
+            "pinned_sha": { "$ref": "#/definitions/sha40" },
+            "committed_at": { "type": "string", "minLength": 10 }
+          }
+        },
+        "docker": {
+          "type": "object",
+          "required": ["has_dockerfile", "dockerfile_paths"],
+          "properties": {
+            "has_dockerfile": { "type": "boolean" },
+            "dockerfile_paths": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "source_profile": {
+          "type": "object",
+          "properties": {
+            "yasa_files": { "type": "integer", "minimum": 0 },
+            "by_ext": { "type": "object" }
+          }
+        },
+        "cve_count": { "type": "integer", "minimum": 2 },
+        "vuln_group_counts": {
+          "type": "object",
+          "required": ["injection", "info_leak", "logic_auth"],
+          "properties": {
+            "injection": { "type": "integer", "minimum": 0 },
+            "info_leak": { "type": "integer", "minimum": 0 },
+            "logic_auth": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "registry_file": {
+      "type": "object",
+      "required": ["schema_version", "generated_at", "subsets", "projects"],
+      "properties": {
+        "schema_version": { "type": "integer", "const": 1 },
+        "generated_at": { "type": "string", "minLength": 10 },
+        "subsets": {
+          "type": "object",
+          "required": ["quick", "java", "php", "full"],
+          "properties": {
+            "quick": { "type": "array", "items": { "type": "string" } },
+            "java": { "type": "array", "items": { "type": "string" } },
+            "php": { "type": "array", "items": { "type": "string" } },
+            "full": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "projects": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/registry_project" }
+        }
+      }
+    }
+  }
+}

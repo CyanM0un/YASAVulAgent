@@ -1,0 +1,200 @@
+{
+  "project_id": "openrefine",
+  "repo": "OpenRefine/OpenRefine",
+  "snapshot_tag": "3.8.2",
+  "snapshot_sha": "965561ec0ea4acdbf624738c8c0b288b2abc68bf",
+  "cves": [
+    {
+      "cve_id": "CVE-2024-49760",
+      "ghsa_id": "GHSA-qfwq-6jh6-8xx4",
+      "published_at": "2024-10-24",
+      "title": "Path traversal in LoadLanguageCommand",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-22"
+      ],
+      "yasa_category": "files_paths_archives_uploads",
+      "vuln_group": "injection",
+      "affected_range": "<3.8.3",
+      "fixed_version": "3.8.3",
+      "fix_commits": [
+        "24d084052dc55426fe460f2a17524fd18d28b20c"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "main/src/com/google/refine/commands/lang/LoadLanguageCommand.java",
+          "functions": [
+            "loadLanguage"
+          ],
+          "line_ranges": [
+            [
+              149,
+              155
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The load-language command expects a `lang` parameter from which it constructs the path of the localization file to load, of the form `translations-$LANG.json`. When doing so, it does not check that the resulting path is in the expected directory, which means that this command cou",
+      "reference_urls": [
+        "https://github.com/OpenRefine/OpenRefine/security/advisories/GHSA-qfwq-6jh6-8xx4"
+      ]
+    },
+    {
+      "cve_id": "CVE-2024-47881",
+      "ghsa_id": "GHSA-87cf-j763-vvh8",
+      "published_at": "2024-10-24",
+      "title": "SQLite integration allows filesystem access, remote code execution (RCE)",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 3.4-beta",
+      "fixed_version": "3.8.3",
+      "fix_commits": [
+        "853a1d91662e7dc278a9a94a38be58de04494056"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "extensions/database/src/com/google/refine/extension/database/sqlite/SQLiteConnectionManager.java",
+          "functions": [
+            "getInstance"
+          ],
+          "line_ranges": [
+            [
+              29,
+              34
+            ],
+            [
+              69,
+              76
+            ]
+          ]
+        }
+      ],
+      "root_cause": "In the `database` extension, the \"enable_load_extension\" property can be set for the SQLite integration, enabling an attacker to load (local or remote) extension DLLs and so run arbitrary code on the server. The attacker needs to have network access to the OpenRefine instance.",
+      "reference_urls": [
+        "https://github.com/OpenRefine/OpenRefine/security/advisories/GHSA-87cf-j763-vvh8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2024-47880",
+      "ghsa_id": "GHSA-79jv-5226-783f",
+      "published_at": "2024-10-24",
+      "title": "Reflected cross-site scripting vulnerability (XSS) from POST request in ExportRowsCommand",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79",
+        "CWE-348"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<3.8.3",
+      "fixed_version": "3.8.3",
+      "fix_commits": [
+        "8060477fa53842ebabf43b63e039745932fa629d"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "main/src/com/google/refine/commands/project/ExportRowsCommand.java",
+          "functions": [
+            "doPost"
+          ],
+          "line_ranges": [
+            [
+              67,
+              73
+            ],
+            [
+              105,
+              115
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `export-rows` command can be used in such a way that it reflects part of the request verbatim, with a Content-Type header also taken from the request. An attacker could lead a user to a malicious page that submits a form POST that contains  embedded JavaScript code. This code",
+      "reference_urls": [
+        "https://github.com/OpenRefine/OpenRefine/security/advisories/GHSA-79jv-5226-783f"
+      ]
+    },
+    {
+      "cve_id": "CVE-2024-47879",
+      "ghsa_id": "GHSA-3jm4-c6qf-jrh3",
+      "published_at": "2024-10-24",
+      "title": "PreviewExpressionCommand, which is eval, lacks protection against cross-site request forgery (CSRF)",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-94",
+        "CWE-352"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<3.8.3",
+      "fixed_version": "3.8.3",
+      "fix_commits": [
+        "090924ca923489b6c94397cf1f5df7f7f78f0126"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "main/src/com/google/refine/commands/browsing/ComputeClustersCommand.java",
+          "line_ranges": [
+            [
+              58,
+              70
+            ]
+          ]
+        },
+        {
+          "file_path": "main/src/com/google/refine/commands/browsing/ComputeFacetsCommand.java",
+          "functions": [
+            "DAMAGES"
+          ],
+          "line_ranges": [
+            [
+              45,
+              57
+            ]
+          ]
+        },
+        {
+          "file_path": "main/src/com/google/refine/commands/browsing/GetScatterplotCommand.java",
+          "line_ranges": [
+            [
+              69,
+              74
+            ]
+          ]
+        },
+        {
+          "file_path": "main/src/com/google/refine/commands/expr/PreviewExpressionCommand.java",
+          "functions": [
+            "PreviewResult"
+          ],
+          "line_ranges": [
+            [
+              121,
+              135
+            ]
+          ]
+        },
+        {
+          "file_path": "main/src/com/google/refine/commands/project/ExportRowsCommand.java",
+          "functions": [
+            "getRequestParameters"
+          ],
+          "line_ranges": [
+            [
+              86,
+              91
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Lack of CSRF protection on the `preview-expression` command means that visiting a malicious website could cause an attacker-controlled expression to be executed. The expression can contain arbitrary Clojure or Python code. The attacker must know a valid project ID of a project th",
+      "reference_urls": [
+        "https://github.com/OpenRefine/OpenRefine/security/advisories/GHSA-3jm4-c6qf-jrh3"
+      ]
+    }
+  ]
+}

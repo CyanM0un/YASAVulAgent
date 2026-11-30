@@ -1,0 +1,3225 @@
+{
+  "project_id": "yeswiki",
+  "repo": "YesWiki/yeswiki",
+  "snapshot_tag": "v4.6.6",
+  "snapshot_sha": "fa81922f4103630911cbea98ead3c4b7bc786e19",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-104443",
+      "ghsa_id": "GHSA-9j7h-ccj2-jxv6",
+      "published_at": "2026-09-01",
+      "title": "Arbitrary semantic-triple delete/create by any authenticated user via empty-filter scope bypass (admin-group lockout)",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-863"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Any user with a low-privilege authenticated account (route ACL `+`) can delete or forge arbitrary semantic triples in YesWiki regardless of ownership, via the triples REST API. Deleting the `ThisWikiGroup:admins` / `acls` membership triple empties the administrators group, causin",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-9j7h-ccj2-jxv6"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104444",
+      "ghsa_id": "GHSA-894w-63wr-8x5r",
+      "published_at": "2026-09-01",
+      "title": "Comments API editComment authorization keyed to attacker-supplied pagetag enables arbitrary page/comment overwrite",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The comments REST API `editComment` route (`POST /api/comments/{tag}`, route ACL `+`) keys its authorization on an attacker-supplied POST field (`pagetag`) instead of on the `{tag}` being overwritten, and performs NO `UserIsOwner({tag})` check (asymmetric to the DELETE route, whi",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-894w-63wr-8x5r"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104446",
+      "ghsa_id": "GHSA-36fx-49jj-57rw",
+      "published_at": "2026-09-01",
+      "title": "Unauthenticated open mail relay via contact mail AJAX handler",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-306"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The AJAX send branch of YesWiki's contact `mail` handler processes an email send without authentication. `$hasReadAccess` is initialized `true` and is never overwritten when the attacker omits the `field` and `type` parameters and supplies `$_POST['mail']`, so `send_mail()` dispa",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-36fx-49jj-57rw"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104447",
+      "ghsa_id": "GHSA-jp5c-grgj-624x",
+      "published_at": "2026-09-01",
+      "title": "CSRF: arbitrary installed-package/extension deletion via GET in autoupdate UpdateAction",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The YesWiki autoupdate action (`{{update}}`, `tools/autoupdate/actions/UpdateAction.php`) deletes an installed package/extension on a **GET** request with **no CSRF token**. An attacker who lures a logged-in administrator to a crafted link can delete any installed extension — inc",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-jp5c-grgj-624x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104448",
+      "ghsa_id": "GHSA-hqmg-843g-pp28",
+      "published_at": "2026-09-01",
+      "title": "CSRF arbitrary page deletion via GET in ajaxdeletepage handler",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `ajaxdeletepage` handler (`tools/tags/handlers/page/ajaxdeletepage.php`) permanently deletes a wiki page on a **GET** request with **no CSRF token**. An attacker who lures a logged-in administrator (or the page's owner) to a crafted link deletes any page, along with its ACLs,",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-hqmg-843g-pp28"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104449",
+      "ghsa_id": "GHSA-4388-phmh-jrw8",
+      "published_at": "2026-09-01",
+      "title": "Unauthenticated arbitrary page overwrite via Bazar entry creation with attacker-controlled id_fiche",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-639",
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An unauthenticated visitor who reaches any YesWiki page that renders the `{{bazar}}` action can drive it into entry-creation mode via URL query parameters and overwrite the body of ANY existing wiki page (menus, homepage, rules, templates-as-pages) with attacker-supplied content",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-4388-phmh-jrw8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104450",
+      "ghsa_id": "GHSA-7547-q56p-h99v",
+      "published_at": "2026-09-01",
+      "title": "Unauthenticated ACL-bypassing arbitrary page write and stored XSS via pointimage action",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-79",
+        "CWE-862"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `pointimage` action (`tools/attach/actions/pointimage.php`) lets an **unauthenticated** attacker write to **any** wiki page, bypassing that page's write ACL, and — with the default `allow_raw_html=true` — inject stored HTML/JavaScript that executes in every viewer's browser (",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-7547-q56p-h99v"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104451",
+      "ghsa_id": "GHSA-vj5g-974q-7ff3",
+      "published_at": "2026-09-01",
+      "title": "CSRF: page-revision restore (content overwrite) via GET in RevisionsHandler",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The YesWiki revisions handler (`<page>/revisions`, `handlers/RevisionsHandler.php`) restores an arbitrary old page revision — overwriting the current page body — on a **GET** request with **no CSRF token**. An attacker who lures a victim holding **write** access (a lower bar than",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-vj5g-974q-7ff3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104452",
+      "ghsa_id": "GHSA-7m4h-m7qm-hc32",
+      "published_at": "2026-09-01",
+      "title": "CSRF: page attachment deletion/purge via GET in filemanager handler",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The YesWiki file-manager handler (`<page>/filemanager`, `tools/attach/handlers/page/filemanager.php`) deletes/erases/purges a page's attachments on a **GET** request with **no CSRF token**. An attacker who lures a logged-in owner or administrator to a crafted link can delete or p",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-7m4h-m7qm-hc32"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104453",
+      "ghsa_id": "GHSA-5c27-6gcm-hc7x",
+      "published_at": "2026-09-01",
+      "title": "CSRF: bulk tag-triple deletion via GET in admintag action",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The YesWiki tag-admin action (`{{admintag}}`, `tools/tags/actions/admintag.php`) performs an unconditional `DELETE` of tag-association triples on a **GET** request with **no CSRF token**. An attacker who lures a logged-in administrator to a crafted link can bulk-delete tag associ",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-5c27-6gcm-hc7x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104454",
+      "ghsa_id": "GHSA-gf57-wg5m-h34q",
+      "published_at": "2026-09-01",
+      "title": "Unauthenticated CPU-exhaustion DoS via O(n^2) regex in core wiki formatter (edit-preview)",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-400",
+        "CWE-407",
+        "CWE-1333"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An unauthenticated attacker can cause CPU-exhaustion denial of service against a default YesWiki installation by submitting a small crafted request body to the page-edit **preview** endpoint. The core wiki formatter (`formatters/wakka.php`) runs a 20-way `preg_replace_callback` a",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-gf57-wg5m-h34q"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104455",
+      "ghsa_id": "GHSA-89vc-h4r4-h25q",
+      "published_at": "2026-09-01",
+      "title": "Unauthenticated read-ACL bypass leaks page body excerpts via recentchangesrssplus RSS",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200",
+        "CWE-862"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `recentchangesrssplus` RSS action (`tools/rss/actions/recentchangesrssplus.php`) emits a 500-character excerpt of every page body into a public RSS feed with **no per-page read-ACL check**, disclosing the content of read-restricted pages to anonymous users. The `xml` method r",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-89vc-h4r4-h25q"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104456",
+      "ghsa_id": "GHSA-6rw5-62xf-q5xp",
+      "published_at": "2026-09-01",
+      "title": "Second-order SQL injection in AclService::updateRequestWithACL via unescaped username in read-ACL LIKE clause",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A self-registered, low-privilege user can achieve second-order (stored) SQL injection in YesWiki's ACL read-filter builder. The user chooses an account name containing a double-quote character; the ACL read-filter builder later concatenates that name RAW into a `list LIKE \"%<name",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-6rw5-62xf-q5xp"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104457",
+      "ghsa_id": "GHSA-p87r-f4x4-8r4g",
+      "published_at": "2026-09-01",
+      "title": "SQL injection in filtertags action via unescaped filterN parameter (backslash-escape breakout)",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Bazar `filtertags` action concatenates unescaped `filterN` attributes into a raw SQL `tags.value IN (...)` clause. On MySQL with the default `sql_mode` (backslash-escapes enabled), a trailing-backslash token flips quote parity and lets an attacker inject a UNION subquery to e",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-p87r-f4x4-8r4g"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104459",
+      "ghsa_id": "GHSA-x4mq-qxvc-g82j",
+      "published_at": "2026-09-01",
+      "title": "SSRF via ActivityPub WebFinger handle resolution (actor_handle) - internal HTTPS reachability",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The ActivityPub WebFinger resolver builds a `.well-known/webfinger` URL from an attacker-supplied handle and fetches it server-side without ACL check or host/IP validation, yielding an SSRF limited to HTTPS targets (internal HTTPS services + port probing). `WebfingerService::getW",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-x4mq-qxvc-g82j"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104462",
+      "ghsa_id": "GHSA-p9rm-p6pp-8m8c",
+      "published_at": "2026-09-01",
+      "title": "SQL injection in nuagetag action via unescaped tags parameter (backslash-escape breakout)",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Bazar `nuagetag` action concatenates the unescaped `tags` attribute into a raw SQL `... value IN (...)` clause. On MySQL running with the default `sql_mode` (backslash-escapes enabled), a trailing-backslash token flips quote parity and lets an attacker inject a UNION subquery",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-p9rm-p6pp-8m8c"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104463",
+      "ghsa_id": "GHSA-x623-wwf6-f6wp",
+      "published_at": "2026-09-01",
+      "title": "Unauthenticated SSRF via public ActivityPub inbox (body actor/to never validated)",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The public ActivityPub inbox route accepts a signed `Follow` activity whose JSON body `actor`/`to` fields are never validated, then performs server-side GET and POST requests to those attacker-controlled URLs. Because HTTP-Signature verification validates only the `keyId` (which",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-x623-wwf6-f6wp"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104464",
+      "ghsa_id": "GHSA-wcjp-v62j-p5xm",
+      "published_at": "2026-09-01",
+      "title": "SSRF via ActivityPub actor sync (abonnements&action=sync) - unvalidated actor URL",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Bazar `abonnements` action's `sync` branch passes a raw, attacker-controlled `actor` URL straight to server-side HTTP fetches with no ACL check and no URL/scheme/IP validation, yielding a Server-Side Request Forgery (SSRF) reachable at page-read privilege (unauthenticated on",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-wcjp-v62j-p5xm"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104466",
+      "ghsa_id": "GHSA-7pv9-pwm8-cwwr",
+      "published_at": "2026-09-01",
+      "title": "YesWiki Wakka markdown image rendering allows stored XSS through unescaped src attribute",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Wakka formatter's markdown image compatibility path inserts the image `src` value into a double-quoted HTML attribute without escaping or URL validation. A user who can edit page content or post formatted content can store a crafted markdown image that injects an event-handle",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-7pv9-pwm8-cwwr"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104467",
+      "ghsa_id": "GHSA-v527-6r4j-j2w2",
+      "published_at": "2026-09-01",
+      "title": "YesWiki public API mode permits unauthenticated access to admin-only API routes",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "When YesWiki is configured with its documented public API mode (`'api_allowed_keys' => ['public' => true]`), the central API authorization check grants access before respecting route ACLs. As a result, unauthenticated attackers can call some API routes annotated as admin-only (`o",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-v527-6r4j-j2w2"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104468",
+      "ghsa_id": "GHSA-x3xh-4hx3-rgm7",
+      "published_at": "2026-09-01",
+      "title": "YesWiki password reset links do not expire until used or replaced",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-613",
+        "CWE-640"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "YesWiki password reset links are valid indefinitely until the user successfully resets the password or requests a new reset email. The reset token is stored as a triple without an issuance time or expiry, and validation only checks whether that triple exists. If an old reset URL",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-x3xh-4hx3-rgm7"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104469",
+      "ghsa_id": "GHSA-7fvc-v2hp-5pwh",
+      "published_at": "2026-09-01",
+      "title": "YesWiki login does not regenerate the PHP session ID, enabling session fixation",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-384"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "YesWiki starts a PHP session before authentication and writes the authenticated identity into the existing session during login without regenerating the session ID. If an attacker can set or learn a victim's pre-authentication `YesWiki-*` session cookie, the attacker can reuse th",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-7fvc-v2hp-5pwh"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104470",
+      "ghsa_id": "GHSA-6rvf-7pwm-6j44",
+      "published_at": "2026-09-01",
+      "title": "YesWiki Bazar valeur action permits page-editor SSRF and raw remote-content injection",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79",
+        "CWE-918"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "22a5260b0381824e01d340ce9457c4adb9e18b23",
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "tools/bazar/actions/valeur.php",
+          "line_ranges": [
+            [
+              1,
+              70
+            ]
+          ]
+        },
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Bazar `{{valeur}}` action accepts a page-authored URL, fetches that URL server-side with `/html` appended, extracts matching HTML fragments, and echoes the result without escaping. Any user who can edit a page that renders actions can cause the YesWiki server to request arbit",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-6rvf-7pwm-6j44"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104471",
+      "ghsa_id": "GHSA-v3gq-c7c6-mxw3",
+      "published_at": "2026-09-01",
+      "title": "YesWiki Bazar CSV import can write attacker-controlled remote files into web-accessible storage",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-434"
+      ],
+      "yasa_category": "files_paths_archives_uploads",
+      "vuln_group": "injection",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Bazar CSV import preview path downloads remote URLs from file/image fields directly into the web-accessible `files/` directory without applying the normal upload extension allowlist or content validation. With the bundled nginx/PHP configuration, a remote `.php` URL imported",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-v3gq-c7c6-mxw3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104472",
+      "ghsa_id": "GHSA-7cj2-9pgf-vcw2",
+      "published_at": "2026-09-01",
+      "title": "YesWiki attachment download handler bypasses page read ACLs",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 4.6.6",
+      "fixed_version": "4.6.7",
+      "fix_commits": [
+        "07120ed8971047f504f7ec78060828f1895f475f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": ".php-cs-fixer.dist.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminBackupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              16,
+              24
+            ],
+            [
+              34,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/AdminReactionsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              1,
+              4
+            ],
+            [
+              20,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditActionsAclsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              21,
+              43
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditConfigAction.php",
+          "functions": [
+            "prepareKeyNames",
+            "convertKeysAsArray",
+            "array2Str"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              45,
+              53
+            ],
+            [
+              181,
+              189
+            ],
+            [
+              413,
+              427
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              458,
+              465
+            ]
+          ]
+        },
+        {
+          "file_path": "actions/EditGroupsAction.php",
+          "functions": [
+            "run"
+          ],
+          "line_ranges": [
+            [
+              25,
+              57
+            ],
+            [
+              78,
+              87
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The attachment download handler streams files attached to a page without checking whether the caller has read access to that page. An unauthenticated attacker who knows or guesses a private page tag and attachment filename can download attachments from pages whose body is protect",
+      "reference_urls": [
+        "https://github.com/YesWiki/yeswiki/security/advisories/GHSA-7cj2-9pgf-vcw2"
+      ]
+    }
+  ]
+}

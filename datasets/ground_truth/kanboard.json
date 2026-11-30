@@ -1,0 +1,240 @@
+{
+  "project_id": "kanboard",
+  "repo": "kanboard/kanboard",
+  "snapshot_tag": "v1.2.49",
+  "snapshot_sha": "f0f7d27007f5a788f14416c548421efd740b7bce",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-25924",
+      "ghsa_id": "GHSA-grch-p7vf-vc4f",
+      "published_at": "2026-02-11",
+      "title": "Missing Access Control on Plugin Installation leads to Administrative RCE",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-863"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.2.49",
+      "fixed_version": "1.2.50",
+      "fix_commits": [
+        "b9ada89b1a64034612fc4262b88c42458c0d6ee4"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Controller/PluginController.php",
+          "functions": [
+            "show",
+            "directory",
+            "install",
+            "update",
+            "confirm"
+          ],
+          "line_ranges": [
+            [
+              2,
+              7
+            ],
+            [
+              34,
+              50
+            ],
+            [
+              55,
+              60
+            ],
+            [
+              76,
+              81
+            ],
+            [
+              95,
+              100
+            ],
+            [
+              114,
+              119
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A security control bypass vulnerability in **Kanboard v1.2.49** allows an authenticated administrator to achieve full **Remote Code Execution (RCE)**. Although the application correctly hides the plugin installation interface when the `PLUGIN_INSTALLER` configuration is set to `f",
+      "reference_urls": [
+        "https://github.com/kanboard/kanboard/security/advisories/GHSA-grch-p7vf-vc4f"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25531",
+      "ghsa_id": "GHSA-vrm3-3337-whp9",
+      "published_at": "2026-02-09",
+      "title": "The fix for CVE-2023-33968 (GHSA-gf8r-4p6m-v8vr) is incomplete. The `TaskCreationController::duplicateProjects()` endpoint does not validate user permissions for target projects, allowing authenticated users to duplicate tasks into projects they cannot access.",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.2.49",
+      "fixed_version": "1.2.50",
+      "fix_commits": [
+        "df7b7a21ee071f36466d8b38e40d0b0b8b8d394d"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Controller/ProjectActionDuplicationController.php",
+          "functions": [
+            "save"
+          ],
+          "line_ranges": [
+            [
+              2,
+              7
+            ],
+            [
+              27,
+              32
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Controller/ProjectCreationController.php",
+          "functions": [
+            "duplicateNewProject"
+          ],
+          "line_ranges": [
+            [
+              2,
+              7
+            ],
+            [
+              115,
+              120
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Controller/TaskCreationController.php",
+          "functions": [
+            "duplicateProjects"
+          ],
+          "line_ranges": [
+            [
+              2,
+              7
+            ],
+            [
+              106,
+              111
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The fix for CVE-2023-33968 (GHSA-gf8r-4p6m-v8vr) is incomplete. The `TaskCreationController::duplicateProjects()` endpoint does not validate user permissions for target projects, allowing authenticated users to duplicate tasks into projects they cannot access. - Confirmed on Kanb",
+      "reference_urls": [
+        "https://github.com/kanboard/kanboard/security/advisories/GHSA-vrm3-3337-whp9"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25530",
+      "ghsa_id": "GHSA-6rxw-vvvj-r93q",
+      "published_at": "2026-02-09",
+      "title": "Missing authorization check in getSwimlane API allows cross-project data access",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.2.49",
+      "fixed_version": "1.2.50",
+      "fix_commits": [
+        "c3d8d20e05322b09e036fed7afb57194d624a414"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Api/Procedure/ProjectFileProcedure.php",
+          "functions": [
+            "downloadProjectFile",
+            "createProjectFile"
+          ],
+          "line_ranges": [
+            [
+              16,
+              22
+            ],
+            [
+              32,
+              38
+            ],
+            [
+              57,
+              62
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Api/Procedure/SwimlaneProcedure.php",
+          "functions": [
+            "getSwimlaneByName"
+          ],
+          "line_ranges": [
+            [
+              40,
+              46
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Api/Procedure/TaskExternalLinkProcedure.php",
+          "functions": [
+            "getExternalTaskLinkProviderDependencies",
+            "updateExternalTaskLink"
+          ],
+          "line_ranges": [
+            [
+              32,
+              38
+            ],
+            [
+              81,
+              86
+            ],
+            [
+              101,
+              106
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Api/Procedure/TaskProcedure.php",
+          "functions": [
+            "removeTask"
+          ],
+          "line_ranges": [
+            [
+              73,
+              90
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Api/Procedure/TaskTagProcedure.php",
+          "line_ranges": [
+            [
+              2,
+              7
+            ],
+            [
+              14,
+              19
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `getSwimlane` API method lacks project-level authorization, allowing authenticated users to access swimlane data from projects they cannot access. - Confirmed on Kanboard v1.2.49",
+      "reference_urls": [
+        "https://github.com/kanboard/kanboard/security/advisories/GHSA-6rxw-vvvj-r93q"
+      ]
+    }
+  ]
+}

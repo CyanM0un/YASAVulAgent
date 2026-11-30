@@ -1,0 +1,591 @@
+{
+  "project_id": "a2a-java",
+  "repo": "a2aproject/a2a-java",
+  "snapshot_tag": "v1.2.0.Final",
+  "snapshot_sha": "0b5c1f8d39cbd5171546e6ae6256b2834ab49671",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-132117",
+      "ghsa_id": "GHSA-3g5f-p97g-v55r",
+      "published_at": "2026-11-09",
+      "title": "Internal exception information exposed by compat-0.3 server transports",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-209"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 1.0.0.CR1, <= 1.5.0.Final",
+      "fixed_version": "1.5.1.Final",
+      "fix_commits": [
+        "b8a06943eff3d1ab5cda5b8417c44be957d6938c"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "compat-0.3/reference/jsonrpc/src/main/java/org/a2aproject/sdk/compat03/server/apps/quarkus/A2AServerRoutes_v0_3.java",
+          "functions": [
+            "invokeJSONRPCHandler",
+            "createCallContext"
+          ],
+          "line_ranges": [
+            [
+              36,
+              43
+            ],
+            [
+              61,
+              70
+            ],
+            [
+              157,
+              163
+            ],
+            [
+              254,
+              257
+            ]
+          ]
+        },
+        {
+          "file_path": "compat-0.3/reference/rest/src/main/java/org/a2aproject/sdk/compat03/server/rest/quarkus/A2AServerRoutes_v0_3.java",
+          "functions": [
+            "sendMessage",
+            "getTask",
+            "cancelTask",
+            "setTaskPushNotificationConfiguration",
+            "getTaskPushNotificationConfiguration",
+            "listTaskPushNotificationConfigurations"
+          ],
+          "line_ranges": [
+            [
+              39,
+              47
+            ],
+            [
+              52,
+              61
+            ],
+            [
+              168,
+              174
+            ],
+            [
+              207,
+              213
+            ],
+            [
+              224,
+              230
+            ],
+            [
+              278,
+              284
+            ]
+          ]
+        },
+        {
+          "file_path": "compat-0.3/transport/grpc/src/main/java/org/a2aproject/sdk/compat03/transport/grpc/handler/GrpcHandler_v0_3.java",
+          "functions": [
+            "handleSecurityException"
+          ],
+          "line_ranges": [
+            [
+              3,
+              17
+            ],
+            [
+              31,
+              63
+            ],
+            [
+              455,
+              461
+            ]
+          ]
+        },
+        {
+          "file_path": "compat-0.3/transport/jsonrpc/src/main/java/org/a2aproject/sdk/compat03/transport/jsonrpc/handler/JSONRPCHandler_v0_3.java",
+          "functions": [
+            "onMessageSend",
+            "onMessageSendStream",
+            "onCancelTask",
+            "onResubscribeToTask",
+            "getPushNotificationConfig",
+            "setPushNotificationConfig"
+          ],
+          "line_ranges": [
+            [
+              2,
+              19
+            ],
+            [
+              41,
+              58
+            ],
+            [
+              88,
+              94
+            ],
+            [
+              107,
+              113
+            ],
+            [
+              118,
+              124
+            ],
+            [
+              137,
+              143
+            ]
+          ]
+        },
+        {
+          "file_path": "compat-0.3/transport/rest/src/main/java/org/a2aproject/sdk/compat03/transport/rest/handler/RestHandler_v0_3.java",
+          "functions": [
+            "sendMessage",
+            "sendStreamingMessage",
+            "cancelTask",
+            "setTaskPushNotificationConfiguration",
+            "resubscribeTask",
+            "getTask"
+          ],
+          "line_ranges": [
+            [
+              2,
+              23
+            ],
+            [
+              34,
+              58
+            ],
+            [
+              100,
+              106
+            ],
+            [
+              118,
+              124
+            ],
+            [
+              136,
+              142
+            ],
+            [
+              184,
+              190
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The compat-0.3 server transport and reference route implementations include raw unexpected exception messages in responses to remote callers. Catch blocks construct `InternalError_v0_3(t.getMessage())` or equivalent, and the message is serialized into JSON-RPC/REST responses or g",
+      "reference_urls": [
+        "https://github.com/a2aproject/a2a-java/security/advisories/GHSA-3g5f-p97g-v55r"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111763",
+      "ghsa_id": "GHSA-9rhm-2h4x-jwmx",
+      "published_at": "2026-08-28",
+      "title": "Client credentials sent under server-controlled HTTP header name, enabling leakage via redirect",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-522"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "1.2.0.Final",
+      "fixed_version": "1.3.0.Final",
+      "fix_commits": [
+        "2a36530d75e11bcf9b81f543464dbe193ca6478e"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/transport/spi/src/main/java/org/a2aproject/sdk/client/transport/spi/interceptors/auth/AuthInterceptor.java",
+          "functions": [
+            "intercept",
+            "getBearerValue"
+          ],
+          "line_ranges": [
+            [
+              4,
+              9
+            ],
+            [
+              28,
+              33
+            ],
+            [
+              66,
+              73
+            ],
+            [
+              82,
+              85
+            ]
+          ]
+        },
+        {
+          "file_path": "compat-0.3/client/transport/spi/src/main/java/org/a2aproject/sdk/compat03/client/transport/spi/interceptors/auth/AuthInterceptor_v0_3.java",
+          "functions": [
+            "intercept",
+            "getBearerValue"
+          ],
+          "line_ranges": [
+            [
+              4,
+              9
+            ],
+            [
+              27,
+              32
+            ],
+            [
+              62,
+              69
+            ],
+            [
+              78,
+              81
+            ]
+          ]
+        },
+        {
+          "file_path": "extras/http-client-android/src/main/java/org/a2aproject/sdk/client/http/android/AndroidA2AHttpClient.java",
+          "functions": [
+            "createConnection"
+          ],
+          "line_ranges": [
+            [
+              33,
+              39
+            ],
+            [
+              97,
+              102
+            ]
+          ]
+        },
+        {
+          "file_path": "extras/http-client-vertx/src/main/java/org/a2aproject/sdk/client/http/vertx/VertxA2AHttpClient.java",
+          "functions": [
+            "createVertx",
+            "VertxA2AHttpClient"
+          ],
+          "line_ranges": [
+            [
+              85,
+              90
+            ],
+            [
+              143,
+              150
+            ],
+            [
+              155,
+              161
+            ],
+            [
+              183,
+              191
+            ],
+            [
+              198,
+              204
+            ]
+          ]
+        },
+        {
+          "file_path": "http-client/src/main/java/org/a2aproject/sdk/client/http/JdkA2AHttpClient.java",
+          "line_ranges": [
+            [
+              37,
+              45
+            ],
+            [
+              56,
+              79
+            ]
+          ]
+        }
+      ],
+      "root_cause": "*Impact.** A malicious or compromised A2A agent can cause the client's API key credential to be forwarded to an arbitrary third-party server. The agent serves an AgentCard with an `APIKeySecurityScheme` specifying a custom header name, then responds with an HTTP redirect. The JDK",
+      "reference_urls": [
+        "https://github.com/a2aproject/a2a-java/security/advisories/GHSA-9rhm-2h4x-jwmx"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111762",
+      "ghsa_id": "GHSA-x32g-jvvm-4725",
+      "published_at": "2026-08-28",
+      "title": "Push notification credentials logged in cleartext on protobuf parse failure",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-532"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "1.2.0.Final",
+      "fixed_version": "1.3.0.Final",
+      "fix_commits": [
+        "88827105fee0daaac0d883a4a68eb644571d7230"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "compat-0.3/transport/rest/src/main/java/org/a2aproject/sdk/compat03/transport/rest/handler/RestHandler_v0_3.java",
+          "functions": [
+            "parseRequestBody"
+          ],
+          "line_ranges": [
+            [
+              252,
+              258
+            ]
+          ]
+        },
+        {
+          "file_path": "transport/rest/src/main/java/org/a2aproject/sdk/transport/rest/handler/RestHandler.java",
+          "functions": [
+            "parseRequestBody"
+          ],
+          "line_ranges": [
+            [
+              682,
+              688
+            ]
+          ]
+        }
+      ],
+      "root_cause": "**Where.** `transport/rest/src/main/java/org/a2aproject/sdk/transport/rest/handler/RestHandler.java:676` in `parseRequestBody` **What.** The `parseRequestBody` method logs the entire JSON request body at `SEVERE` level when `JsonFormat.parser().merge()` throws `InvalidProtocolBuf",
+      "reference_urls": [
+        "https://github.com/a2aproject/a2a-java/security/advisories/GHSA-x32g-jvvm-4725"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111764",
+      "ghsa_id": "GHSA-qw47-mcm5-934w",
+      "published_at": "2026-08-28",
+      "title": "Fail-open default task authorization in a2a-java",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-862",
+        "CWE-1188"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "1.2.0.Final",
+      "fixed_version": "1.3.0.Final",
+      "fix_commits": [
+        "efb4e985e99390c4fc1f78c0a187a4254c0a2553"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "server-common/src/main/java/org/a2aproject/sdk/server/auth/TaskAuthorizationProvider.java",
+          "line_ranges": [
+            [
+              9,
+              15
+            ],
+            [
+              94,
+              103
+            ]
+          ]
+        },
+        {
+          "file_path": "server-common/src/main/java/org/a2aproject/sdk/server/requesthandlers/AuthorizationRequestHandlerDecorator.java",
+          "line_ranges": [
+            [
+              1,
+              288
+            ]
+          ]
+        },
+        {
+          "file_path": "server-common/src/main/java/org/a2aproject/sdk/server/requesthandlers/DefaultRequestHandler.java",
+          "functions": [
+            "initConfig",
+            "agentExecutorRouter",
+            "build",
+            "limitTaskHistory",
+            "onListTasks",
+            "doCancelTask"
+          ],
+          "line_ranges": [
+            [
+              66,
+              77
+            ],
+            [
+              199,
+              204
+            ],
+            [
+              216,
+              223
+            ],
+            [
+              332,
+              337
+            ],
+            [
+              351,
+              356
+            ],
+            [
+              404,
+              409
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Draft text for GHSA-qw47-mcm5-934w. The body below drops into the GitHub advisory description field; the metadata block maps to the form fields. Set the patched version at release; publish",
+      "reference_urls": [
+        "https://github.com/a2aproject/a2a-java/security/advisories/GHSA-qw47-mcm5-934w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111761",
+      "ghsa_id": "GHSA-q78c-5jjq-57g8",
+      "published_at": "2026-08-28",
+      "title": "Server-Side Request Forgery(SSRF) in a2a-java push-notification delivery",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "1.2.0.Final",
+      "fixed_version": "1.3.0.Final",
+      "fix_commits": [
+        "b855b2ae37e4bf23f73e7746ce166fbc5a0b8b5b"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "extras/http-client-android/src/main/java/org/a2aproject/sdk/client/http/android/AndroidA2AHttpClient.java",
+          "functions": [
+            "getAsyncSSE"
+          ],
+          "line_ranges": [
+            [
+              261,
+              276
+            ]
+          ]
+        },
+        {
+          "file_path": "extras/http-client-vertx/src/main/java/org/a2aproject/sdk/client/http/vertx/VertxA2AHttpClient.java",
+          "functions": [
+            "getAsyncSSE",
+            "body"
+          ],
+          "line_ranges": [
+            [
+              524,
+              536
+            ],
+            [
+              546,
+              552
+            ]
+          ]
+        },
+        {
+          "file_path": "http-client/src/main/java/org/a2aproject/sdk/client/http/A2AHttpClient.java",
+          "line_ranges": [
+            [
+              154,
+              159
+            ]
+          ]
+        },
+        {
+          "file_path": "http-client/src/main/java/org/a2aproject/sdk/client/http/JdkA2AHttpClient.java",
+          "functions": [
+            "delete",
+            "createRequestBuilder"
+          ],
+          "line_ranges": [
+            [
+              53,
+              58
+            ],
+            [
+              330,
+              344
+            ],
+            [
+              348,
+              359
+            ]
+          ]
+        },
+        {
+          "file_path": "server-common/src/main/java/org/a2aproject/sdk/server/requesthandlers/DefaultRequestHandler.java",
+          "functions": [
+            "initConfig",
+            "populateReferredTasks",
+            "build",
+            "onComplete",
+            "onDeleteTaskPushNotificationConfig",
+            "cleanupProducer"
+          ],
+          "line_ranges": [
+            [
+              202,
+              207
+            ],
+            [
+              224,
+              229
+            ],
+            [
+              337,
+              342
+            ],
+            [
+              362,
+              367
+            ],
+            [
+              424,
+              429
+            ],
+            [
+              441,
+              446
+            ]
+          ]
+        },
+        {
+          "file_path": "server-common/src/main/java/org/a2aproject/sdk/server/tasks/BasePushNotificationSender.java",
+          "functions": [
+            "dispatchNotification"
+          ],
+          "line_ranges": [
+            [
+              44,
+              49
+            ],
+            [
+              53,
+              95
+            ],
+            [
+              164,
+              169
+            ],
+            [
+              193,
+              199
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Server-Side Request Forgery(SSRF) in a2a-java push-notification delivery",
+      "reference_urls": [
+        "https://github.com/a2aproject/a2a-java/security/advisories/GHSA-q78c-5jjq-57g8"
+      ]
+    }
+  ]
+}

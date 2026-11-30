@@ -1,0 +1,756 @@
+{
+  "project_id": "mariadb-connector-j",
+  "repo": "mariadb-corporation/mariadb-connector-j",
+  "snapshot_tag": "3.5.8",
+  "snapshot_sha": "26b34a2f060070beb73515cfd2a49fabc8728843",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-119210",
+      "ghsa_id": "GHSA-fhx5-2xqw-2cgm",
+      "published_at": "2026-10-26",
+      "title": "LOAD DATA LOCAL INFILE file check could be satisfied by text inside quoted identifiers, letting a malicious server read client files",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-73"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 3.0.0, < 3.3.7",
+      "fixed_version": "3.3.7",
+      "fix_commits": [
+        "4d2f8002399949ed7f138e9c0b75b69229538120",
+        "5812e0ca7574c3934915179b76f2e819a556d099",
+        "a4891f877f1c885a573194771c1ed0aacec0ce1d"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/message/ClientMessage.java",
+          "line_ranges": [
+            [
+              10,
+              15
+            ],
+            [
+              28,
+              45
+            ],
+            [
+              49,
+              84
+            ]
+          ]
+        }
+      ],
+      "root_cause": "LOAD DATA LOCAL INFILE file check could be satisfied by text inside quoted identifiers, letting a malicious server read client files",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-fhx5-2xqw-2cgm"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-119281",
+      "ghsa_id": "GHSA-grfq-r75j-rw9x",
+      "published_at": "2026-10-26",
+      "title": "Server could switch character_set_results away from UTF-8 without the client noticing",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-838"
+      ],
+      "yasa_category": "open_exploration",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, < 3.3.7",
+      "fixed_version": "3.3.7",
+      "fix_commits": [
+        "af5e565eb171cfc66ea8e948ddc616abed0c4623",
+        "d51b968c1b795c73d24e0b3f960205b7bc82d423",
+        "fdabe74a7df6dce1d6c099f4d0ca1e2acc25919a"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/Context.java",
+          "line_ranges": [
+            [
+              290,
+              295
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/context/BaseContext.java",
+          "functions": [
+            "getCharset"
+          ],
+          "line_ranges": [
+            [
+              264,
+              281
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+          "functions": [
+            "postConnectionQueries",
+            "addSessionTrackingCommand"
+          ],
+          "line_ranges": [
+            [
+              941,
+              947
+            ],
+            [
+              1014,
+              1033
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/message/server/OkPacket.java",
+          "functions": [
+            "OkPacket",
+            "parse",
+            "parseWithInfo"
+          ],
+          "line_ranges": [
+            [
+              31,
+              36
+            ],
+            [
+              84,
+              90
+            ],
+            [
+              175,
+              181
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MariaDB Connector/J decodes every result as UTF-8 and guards `character_set_client` against a change to another charset, but did not guard",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-grfq-r75j-rw9x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-119280",
+      "ghsa_id": "GHSA-4jq2-8v3c-97w8",
+      "published_at": "2026-10-26",
+      "title": "XA recover() trusted server-supplied gtrid and bqual lengths",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-789"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 3.0.0, < 3.3.7",
+      "fixed_version": "3.3.7",
+      "fix_commits": [
+        "280efcfb4390055858fa2dd12b722d85a6a13ab8",
+        "47aba5a23548b35191865a428cc674316b95ee47",
+        "e9d767103bfd178ed57caa4cb97bbfbf7e54da6b"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/MariaDbPoolConnection.java",
+          "functions": [
+            "recover"
+          ],
+          "line_ranges": [
+            [
+              275,
+              290
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/MariaDbPoolPinnedConnection.java",
+          "functions": [
+            "recover"
+          ],
+          "line_ranges": [
+            [
+              136,
+              151
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/MariaDbXid.java",
+          "functions": [
+            "MariaDbXid"
+          ],
+          "line_ranges": [
+            [
+              5,
+              10
+            ],
+            [
+              27,
+              32
+            ]
+          ]
+        }
+      ],
+      "root_cause": "`XAResource.recover()` in MariaDB Connector/J trusted the `gtrid_length` and `bqual_length` columns returned by `XA RECOVER` to allocate and split each Xid.",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-4jq2-8v3c-97w8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-119279",
+      "ghsa_id": "GHSA-797x-p4mc-jwpm",
+      "published_at": "2026-10-26",
+      "title": "Length-encoded integers larger than Integer.MAX_VALUE were truncated before being used as lengths",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-130",
+        "CWE-190"
+      ],
+      "yasa_category": "open_exploration",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, < 3.3.7",
+      "fixed_version": "3.3.7",
+      "fix_commits": [
+        "30d4a883377a9b7762e02ee2c60d54567032ab99",
+        "bfd9f5ad666a6f7f5401a5b78f2ac2fbd6df8667",
+        "dbbadc3e215c47bdb913ddf50739ada09a7f23ea"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/ReadableByteBuf.java",
+          "functions": [
+            "readLongLengthEncodedNotNull",
+            "readIntLengthEncodedNotNull"
+          ],
+          "line_ranges": [
+            [
+              145,
+              150
+            ],
+            [
+              154,
+              160
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MariaDB Connector/J narrowed 8-byte length-encoded integers received from the server to `int` without validation. A rogue or MitM server can send a value above",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-797x-p4mc-jwpm"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-119277",
+      "ghsa_id": "GHSA-wfxr-v78w-p49r",
+      "published_at": "2026-10-26",
+      "title": "Rogue server can make the client read past the packet through server-declared lengths",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-125",
+        "CWE-130"
+      ],
+      "yasa_category": "open_exploration",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, < 3.3.7",
+      "fixed_version": "3.3.7",
+      "fix_commits": [
+        "49c92adfcf816853e324031ba9762a69444cfd12",
+        "52538206298db39062ad67939f1446b767cacde4",
+        "ea8c7b6537e50053444188a9a3fd9cae99550f56"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/ColumnDecoder.java",
+          "functions": [
+            "decodeStd",
+            "decode"
+          ],
+          "line_ranges": [
+            [
+              32,
+              38
+            ],
+            [
+              62,
+              68
+            ],
+            [
+              72,
+              87
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/result/rowdecoder/BinaryRowDecoder.java",
+          "functions": [
+            "setPosition"
+          ],
+          "line_ranges": [
+            [
+              226,
+              270
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/result/rowdecoder/TextRowDecoder.java",
+          "functions": [
+            "setPosition"
+          ],
+          "line_ranges": [
+            [
+              176,
+              196
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/message/server/OkPacket.java",
+          "functions": [
+            "OkPacket"
+          ],
+          "line_ranges": [
+            [
+              41,
+              48
+            ],
+            [
+              67,
+              80
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/ReadableByteBuf.java",
+          "functions": [
+            "skipLengthEncoded",
+            "readLongBE",
+            "readLengthBuffer"
+          ],
+          "line_ranges": [
+            [
+              90,
+              96
+            ],
+            [
+              318,
+              338
+            ],
+            [
+              361,
+              373
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Several packet decoders of MariaDB Connector/J read from the receive buffer using lengths declared by the server without checking that they fit in the packet. A",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-wfxr-v78w-p49r"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-119276",
+      "ghsa_id": "GHSA-h599-m3w5-9m7x",
+      "published_at": "2026-10-26",
+      "title": "Rogue server can drive large heap allocations from server-declared lengths in OK packets",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-130",
+        "CWE-789"
+      ],
+      "yasa_category": "open_exploration",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, < 3.3.7",
+      "fixed_version": "3.3.7",
+      "fix_commits": [
+        "b9e1ee8d9b4d820d70719504cdfd5c97f1aede5f",
+        "beb445fcf9294113878fc05ac77f0efdf0596ac6",
+        "ea8c7b6537e50053444188a9a3fd9cae99550f56"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/ColumnDecoder.java",
+          "functions": [
+            "decode"
+          ],
+          "line_ranges": [
+            [
+              73,
+              89
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/ReadableByteBuf.java",
+          "functions": [
+            "skipLengthEncoded",
+            "skipIdentifier",
+            "readLength",
+            "readLongBE",
+            "readBytesNullEnd",
+            "readLengthBuffer"
+          ],
+          "line_ranges": [
+            [
+              90,
+              95
+            ],
+            [
+              193,
+              198
+            ],
+            [
+              203,
+              214
+            ],
+            [
+              281,
+              290
+            ],
+            [
+              298,
+              303
+            ],
+            [
+              306,
+              316
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/column/BitColumn.java",
+          "functions": [
+            "getDefaultText",
+            "decodeStringText",
+            "decodeStringBinary"
+          ],
+          "line_ranges": [
+            [
+              91,
+              99
+            ],
+            [
+              137,
+              144
+            ],
+            [
+              162,
+              169
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/column/BlobColumn.java",
+          "functions": [
+            "getDefaultText"
+          ],
+          "line_ranges": [
+            [
+              143,
+              151
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/column/GeometryColumn.java",
+          "functions": [
+            "getDefaultText"
+          ],
+          "line_ranges": [
+            [
+              104,
+              112
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/column/StringColumn.java",
+          "functions": [
+            "getDefaultText",
+            "getDefaultBinary"
+          ],
+          "line_ranges": [
+            [
+              144,
+              152
+            ],
+            [
+              156,
+              164
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MariaDB Connector/J sized heap allocations from lengths declared by the server in OK packets before checking that those lengths fit in the packet. A rogue or",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-h599-m3w5-9m7x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-61700",
+      "ghsa_id": "GHSA-wxmm-q36w-r9xj",
+      "published_at": "2026-07-10",
+      "title": "MariaDB Connector/J does not enforce allowLocalInfile=false  on server-initiated LOCAL INFILE requests",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-94"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "< 2.7.14",
+      "fixed_version": "2.7.14",
+      "fix_commits": [
+        "0205d8be947918566cd9ce5a9db149541bbc8dee"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/message/ClientMessage.java",
+          "functions": [
+            "readPacket"
+          ],
+          "line_ranges": [
+            [
+              201,
+              207
+            ]
+          ]
+        }
+      ],
+      "root_cause": "MariaDB Connector/J does not enforce `allowLocalInfile=false` when processing server-initiated LOCAL INFILE requests (protocol packet",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-wxmm-q36w-r9xj"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-55856",
+      "ghsa_id": "GHSA-g9jj-cgmh-9f38",
+      "published_at": "2026-07-09",
+      "title": "Cleartext password disclosure to a MITM on the initial-handshake",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-522"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "< 2.7.14",
+      "fixed_version": "2.7.14",
+      "fix_commits": [
+        "149ec6a626376214966c01f42d48be1b80d06056",
+        "d90b9872322c76b05a48219be66bff1d33102f8a"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+          "functions": [
+            "StandardClient"
+          ],
+          "line_ranges": [
+            [
+              210,
+              215
+            ],
+            [
+              219,
+              228
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/message/client/HandshakeResponse.java",
+          "functions": [
+            "encode"
+          ],
+          "line_ranges": [
+            [
+              135,
+              143
+            ]
+          ]
+        }
+      ],
+      "root_cause": "When a Java application connects with sslMode=verify-full (or verify-ca) and a password but does not pin a server certificate, Connector/J deliberately accepts an untrusted/self-signed certificate at the TLS layer (the \"MITM-proof without a CA\" feature) and proves the server's id",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-g9jj-cgmh-9f38"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-55857",
+      "ghsa_id": "GHSA-qxvw-fvwx-5cp7",
+      "published_at": "2026-07-09",
+      "title": "Cleartext Transmission of Sensitive Information and Insufficiently Protected Credentials",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-319",
+        "CWE-522"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "< 2.7.14",
+      "fixed_version": "2.7.14",
+      "fix_commits": [
+        "a8599ab1cbe4b8818ea945bf56a4e012c302b388",
+        "f4a727c764d1cf48fd0c3d5e301dfa92503e0a58"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+          "functions": [
+            "authenticationHandler"
+          ],
+          "line_ranges": [
+            [
+              288,
+              300
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/plugin/authentication/standard/SendPamAuthPacket.java",
+          "functions": [
+            "type"
+          ],
+          "line_ranges": [
+            [
+              29,
+              34
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/plugin/AuthenticationPluginFactory.java",
+          "functions": [
+            "initialize"
+          ],
+          "line_ranges": [
+            [
+              28,
+              38
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/plugin/authentication/addon/ClearPasswordPluginFactory.java",
+          "functions": [
+            "type"
+          ],
+          "line_ranges": [
+            [
+              17,
+              23
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/plugin/authentication/standard/SendPamAuthPacketFactory.java",
+          "functions": [
+            "type"
+          ],
+          "line_ranges": [
+            [
+              19,
+              24
+            ]
+          ]
+        }
+      ],
+      "root_cause": "When PAM (dialog) authentication is used, the connector can be coerced into sending the account password in cleartext over an insecure connection. A hostile or man-in-the-middle server can trigger this with the default configuration, disclosing the user's password. The mysql_clea",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-qxvw-fvwx-5cp7"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-55858",
+      "ghsa_id": "GHSA-xvr9-35cr-46v9",
+      "published_at": "2026-07-09",
+      "title": "Inappropriate Encoding for Output Context in org.mariadb.jdbc:mariadb-java-client",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-838"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "< 2.7.14",
+      "fixed_version": "2.7.14",
+      "fix_commits": [
+        "300716bef1e1d0370a41be7863b88aa2d55fbb69",
+        "7b3c69221b5463ee03472654040b3f6b9e5329c7",
+        "8cfd9df697372ad4ed09fe87a34b34babb6d43d6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/Context.java",
+          "line_ranges": [
+            [
+              265,
+              275
+            ],
+            [
+              291,
+              294
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/context/BaseContext.java",
+          "functions": [
+            "BaseContext",
+            "getCharset"
+          ],
+          "line_ranges": [
+            [
+              5,
+              17
+            ],
+            [
+              45,
+              50
+            ],
+            [
+              81,
+              87
+            ],
+            [
+              243,
+              252
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/context/RedoContext.java",
+          "functions": [
+            "RedoContext"
+          ],
+          "line_ranges": [
+            [
+              35,
+              49
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/mariadb/jdbc/client/impl/StandardClient.java",
+          "functions": [
+            "setupConnection",
+            "initializeContext"
+          ],
+          "line_ranges": [
+            [
+              189,
+              194
+            ],
+            [
+              371,
+              385
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The connector encodes and decodes all character data assuming the connection character set is UTF-8. A server can change character_set_client mid-session to a non-UTF-8 charset, after which the driver and server interpret the same bytes under different encodings, causing silent d",
+      "reference_urls": [
+        "https://github.com/mariadb-corporation/mariadb-connector-j/security/advisories/GHSA-xvr9-35cr-46v9"
+      ]
+    }
+  ]
+}

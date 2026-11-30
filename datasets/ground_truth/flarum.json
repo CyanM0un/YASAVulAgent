@@ -1,0 +1,130 @@
+{
+  "project_id": "flarum",
+  "repo": "flarum/framework",
+  "snapshot_tag": "v1.8.2",
+  "snapshot_sha": "82e08e3fa5c45327e5168b29fcd09caf5e14516a",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-41887",
+      "ghsa_id": "GHSA-xjvc-pw2r-6878",
+      "published_at": "2026-04-18",
+      "title": "Path traversal in LESS parser via theme color settings (incomplete fix for CVE-2023-27577)",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-22",
+        "CWE-918"
+      ],
+      "yasa_category": "files_paths_archives_uploads",
+      "vuln_group": "injection",
+      "affected_range": "<= 1.8.15",
+      "fixed_version": "1.8.16",
+      "fix_commits": [
+        "2d90a1f19f0e46f8c7e1b07c48ba74b5e38f8410"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "framework/core/src/Forum/ValidateCustomLess.php",
+          "functions": [
+            "whenSettingsSaving"
+          ],
+          "line_ranges": [
+            [
+              43,
+              55
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Flarum's patch for [CVE-2023-27577](https://github.com/flarum/framework/security/advisories/GHSA-vhm8-wwrf-3gcw) restricted the `@import` and `data-uri()` LESS features in the `custom_less` setting, but the same restriction was never applied to other settings registered as LESS c",
+      "reference_urls": [
+        "https://github.com/flarum/framework/security/advisories/GHSA-xjvc-pw2r-6878"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-27794",
+      "ghsa_id": "GHSA-hg9j-64wp-m9px",
+      "published_at": "2025-03-12",
+      "title": "Session Hijacking via Authoritative Subdomain Cookie Overwrite",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "< 1.8.10",
+      "fixed_version": "1.8.10",
+      "fix_commits": [
+        "a05aaea3ee1e0a8b870935183193cd6052f1d402"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "framework/core/src/Http/Middleware/RememberFromCookie.php",
+          "functions": [
+            "process"
+          ],
+          "line_ranges": [
+            [
+              45,
+              51
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A session hijacking vulnerability exists when an attacker-controlled **authoritative subdomain** under a parent domain (e.g., `subdomain.host.com`) sets cookies scoped to the parent domain (`.host.com`). This allows session token replacement for applications hosted on sibling sub",
+      "reference_urls": [
+        "https://github.com/flarum/framework/security/advisories/GHSA-hg9j-64wp-m9px"
+      ]
+    },
+    {
+      "cve_id": "CVE-2024-21641",
+      "ghsa_id": "GHSA-733r-8xcp-w9mr",
+      "published_at": "2024-01-05",
+      "title": "Logout Route allows open redirects",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "< 1.8.5",
+      "fixed_version": "1.8.5",
+      "fix_commits": [
+        "7d70328471cf3091d92d95c382d277aec7996176"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "framework/core/src/Forum/Controller/LogOutController.php",
+          "functions": [
+            "handle"
+          ],
+          "line_ranges": [
+            [
+              9,
+              14
+            ],
+            [
+              20,
+              25
+            ],
+            [
+              51,
+              75
+            ],
+            [
+              81,
+              109
+            ],
+            [
+              113,
+              116
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Flarum `/logout` route includes a redirect parameter that allows any third party to redirect users from a (trusted) domain of the Flarum installation to redirect to any link. Sample: `example.com/logout?return=https://google.com`. For logged-in users, the logout must be confi",
+      "reference_urls": [
+        "https://github.com/flarum/framework/security/advisories/GHSA-733r-8xcp-w9mr"
+      ]
+    }
+  ]
+}

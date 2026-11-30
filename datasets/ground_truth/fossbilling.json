@@ -1,0 +1,658 @@
+{
+  "project_id": "fossbilling",
+  "repo": "FOSSBilling/FOSSBilling",
+  "snapshot_tag": "0.8.6",
+  "snapshot_sha": "0da63688348768ac5ddbbe167a2b0c1403d1f92d",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-111048",
+      "ghsa_id": "GHSA-493h-fvcx-6q62",
+      "published_at": "2026-10-27",
+      "title": "Low-privileged staff can run JavaScript in administrators' browsers via stored XSS in support ticket notes",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": ">= 0.1.0, <= 0.8.8",
+      "fixed_version": "0.8.9",
+      "fix_commits": [
+        "87528920b6cb1ba6f113583253eb4d7abdd1d8c6",
+        "e594f8a5f91ea4cc905708f8dc1e42ccb752ed21"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/modules/Massmailer/templates/admin/mod_massmailer_message.html.twig",
+          "line_ranges": [
+            [
+              127,
+              133
+            ],
+            [
+              176,
+              182
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Support/Api/Admin.php",
+          "functions": [
+            "note_create"
+          ],
+          "line_ranges": [
+            [
+              555,
+              560
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Support/templates/admin/mod_support_tickets.html.twig",
+          "line_ranges": [
+            [
+              406,
+              412
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Formbuilder/templates/client/mod_formbuilder_build.html.twig",
+          "line_ranges": [
+            [
+              1,
+              5
+            ],
+            [
+              97,
+              103
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/News/Api/Guest.php",
+          "functions": [
+            "get"
+          ],
+          "line_ranges": [
+            [
+              63,
+              69
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Product/templates/admin/mod_product_manage.html.twig",
+          "line_ranges": [
+            [
+              181,
+              187
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A stored cross-site scripting vulnerability exists in FOSSBilling's support ticket notes. The `admin/support/note_create` endpoint stores note content as provided, and the admin support ticket list renders that content with `innerHTML` when a staff member opens a ticket's notes,",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-493h-fvcx-6q62"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-112374",
+      "ghsa_id": "GHSA-h7w3-wp25-gf86",
+      "published_at": "2026-10-30",
+      "title": "Login CSRF in the guest staff login API lets an attacker silently sign staff in to their own account",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 0.8.8",
+      "fixed_version": "0.8.9",
+      "fix_commits": [
+        "e594f8a5f91ea4cc905708f8dc1e42ccb752ed21"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/modules/Formbuilder/templates/client/mod_formbuilder_build.html.twig",
+          "line_ranges": [
+            [
+              1,
+              5
+            ],
+            [
+              97,
+              103
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/News/Api/Guest.php",
+          "functions": [
+            "get"
+          ],
+          "line_ranges": [
+            [
+              63,
+              69
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Product/templates/admin/mod_product_manage.html.twig",
+          "line_ranges": [
+            [
+              181,
+              187
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Serviceapikey/templates/admin/mod_serviceapikey_manage.html.twig",
+          "line_ranges": [
+            [
+              36,
+              42
+            ],
+            [
+              53,
+              77
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The guest staff login API (`guest/staff/login`, `Box\\Mod\\Staff\\Api\\Guest::login()`) does not validate a CSRF token or the request origin, and no other check in the guest API path rejects a cross-site form POST. An attacker who holds a staff account can host a page that submits a",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-h7w3-wp25-gf86"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111050",
+      "ghsa_id": "GHSA-6h67-77vv-rhx8",
+      "published_at": "2026-10-26",
+      "title": "Missing invoice binding in PayPalEmail adapter allows clients to credit payments to other clients' invoices",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 0.1.0, <= 0.8.7",
+      "fixed_version": "0.8.8",
+      "fix_commits": [
+        "ec34aa3230b5465e2f2ba34bc68f23195f9d4e67"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/library/FOSSBilling/Tools.php",
+          "functions": [
+            "validateSessionRestoreToken"
+          ],
+          "line_ranges": [
+            [
+              546,
+              549
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/Payment/Adapter/PayPalEmail.php",
+          "functions": [
+            "processTransaction",
+            "getSubscriptionFields",
+            "getOneTimePaymentFields"
+          ],
+          "line_ranges": [
+            [
+              88,
+              98
+            ],
+            [
+              179,
+              184
+            ],
+            [
+              287,
+              292
+            ],
+            [
+              446,
+              452
+            ],
+            [
+              496,
+              502
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The PayPal (`PayPalEmail`) adapter decides which invoice a payment credits from the `invoice_id` query parameter inside `notify_url`, which is rendered into the buyer's payment form as an ordinary editable hidden field (`Payment_Adapter_PayPalEmail::getOneTimePaymentFields()` / `",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-6h67-77vv-rhx8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111051",
+      "ghsa_id": "GHSA-8qj7-53mp-qgxv",
+      "published_at": "2026-10-26",
+      "title": "Stripe one-time payments can credit another client's invoice",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 0.2.10, <= 0.8.7",
+      "fixed_version": "0.8.8",
+      "fix_commits": [
+        "4a4bbaba72037554e08ec16727263f20b18786db"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/library/Payment/Adapter/Stripe.php",
+          "functions": [
+            "isStripeWebhook",
+            "processPaymentIntent"
+          ],
+          "line_ranges": [
+            [
+              321,
+              326
+            ],
+            [
+              329,
+              334
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FOSSBilling's public Stripe one-time payment callback accepts an invoice ID from the request without verifying that the retrieved PaymentIntent belongs to that invoice. A completed payment can therefore be credited to another client's invoice. An attacker with a genuine completed",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-8qj7-53mp-qgxv"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111055",
+      "ghsa_id": "GHSA-qpq2-vvh9-hwfw",
+      "published_at": "2026-10-26",
+      "title": "Concurrent checkouts allow a client to reuse a once-per-client promo code",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-367"
+      ],
+      "yasa_category": "state_workflow_business_logic",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 0.1.0, <= 0.8.7",
+      "fixed_version": "0.8.8",
+      "fix_commits": [
+        "c6ab9b1d54b476e48889e5f55a1d80cf7b321018"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/library/FOSSBilling/Security/RateLimiter.php",
+          "functions": [
+            "consume"
+          ],
+          "line_ranges": [
+            [
+              100,
+              106
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Client/Api/Guest.php",
+          "functions": [
+            "create"
+          ],
+          "line_ranges": [
+            [
+              17,
+              22
+            ],
+            [
+              97,
+              130
+            ],
+            [
+              144,
+              149
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A promo code configured as one use per client (`once_per_client`) can be redeemed an unlimited number of times by a single client account through concurrent `POST /api/client/cart/checkout` requests. `Cart\\Service::checkoutCart()` validates eligibility with a non-atomic COUNT que",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-qpq2-vvh9-hwfw"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111047",
+      "ghsa_id": "GHSA-42g2-977p-7g5c",
+      "published_at": "2026-10-26",
+      "title": "Staff without company management permissions can overwrite company bank details via the system update_params endpoint",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-178"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 0.6.0, <= 0.8.7",
+      "fixed_version": "0.8.8",
+      "fix_commits": [
+        "41d3475eb561be198d461c52519300a28163c77e"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/library/FOSSBilling/ErrorPage.php",
+          "functions": [
+            "getCodes"
+          ],
+          "line_ranges": [
+            [
+              58,
+              63
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/FOSSBilling/Http/ExceptionResponseFactory.php",
+          "functions": [
+            "create"
+          ],
+          "line_ranges": [
+            [
+              41,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/Registrar/Adapter/Custom.php",
+          "functions": [
+            "isDomaincanBeTransferred"
+          ],
+          "line_ranges": [
+            [
+              37,
+              42
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/Registrar/Adapter/Email.php",
+          "functions": [
+            "isDomainAvailable"
+          ],
+          "line_ranges": [
+            [
+              49,
+              55
+            ],
+            [
+              60,
+              68
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/Registrar/Adapter/Namecheap.php",
+          "functions": [
+            "getDomainDetails"
+          ],
+          "line_ranges": [
+            [
+              392,
+              399
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Staff without the company-details permission can overwrite guarded company settings through `POST /api/admin/system/update_params`. `System\\Service::canUpdateParam()` checks the submitted key with a case-sensitive `in_array()` match, while `SettingRepository::findOneByParam()` re",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-42g2-977p-7g5c"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111049",
+      "ghsa_id": "GHSA-65jx-v9cm-c6jq",
+      "published_at": "2026-10-26",
+      "title": "Rotating an administrator API token does not revoke its derived session",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-613"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 0.7.2",
+      "fixed_version": "0.8.8",
+      "fix_commits": [
+        "5144be69cded6f1ee05d9bec7d054c1d43353bfe"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/modules/Profile/Service.php",
+          "functions": [
+            "generateNewApiKey",
+            "resetApiKey"
+          ],
+          "line_ranges": [
+            [
+              70,
+              75
+            ],
+            [
+              230,
+              235
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Administrator API-token requests through `/api/admin/*` store the authenticated administrator in the regular session (`Box\\Mod\\Api\\Controller\\Client::_tryTokenLogin`). Rotating the token with `Box\\Mod\\Profile\\Api\\Admin::generate_api_key` replaces the stored token without revoking",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-65jx-v9cm-c6jq"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111052",
+      "ghsa_id": "GHSA-9cfg-94c9-8jqq",
+      "published_at": "2026-10-26",
+      "title": "Admin sessions survive password change and destroy-all-sessions",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-613"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 0.5.5, <= 0.8.7",
+      "fixed_version": "0.8.8",
+      "fix_commits": [
+        "5144be69cded6f1ee05d9bec7d054c1d43353bfe"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/modules/Profile/Service.php",
+          "functions": [
+            "generateNewApiKey",
+            "resetApiKey"
+          ],
+          "line_ranges": [
+            [
+              70,
+              75
+            ],
+            [
+              230,
+              235
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Session invalidation in `Box\\Mod\\Profile\\Service::deleteSessionIfMatching` only deletes admin sessions whose stored payload begins with `admin|`. Normal admin sessions store `csrf_token` first, so they are skipped. Password changes through `Profile/Api/Admin::change_password` and",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-9cfg-94c9-8jqq"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111056",
+      "ghsa_id": "GHSA-x4mh-g4pc-wfc5",
+      "published_at": "2026-09-11",
+      "title": "Unauthenticated client account enumeration via guest signup endpoint",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200",
+        "CWE-204",
+        "CWE-307"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= 0.8.6",
+      "fixed_version": "0.8.7",
+      "fix_commits": [
+        "19f41ff0a45874c7362b7732c8f68db84bc59c55"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/library/FOSSBilling/Security/RateLimiter.php",
+          "functions": [
+            "getDefaultConfig"
+          ],
+          "line_ranges": [
+            [
+              59,
+              64
+            ]
+          ]
+        },
+        {
+          "file_path": "src/modules/Client/Api/Guest.php",
+          "functions": [
+            "reset_password"
+          ],
+          "line_ranges": [
+            [
+              68,
+              113
+            ],
+            [
+              191,
+              197
+            ],
+            [
+              220,
+              226
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The unauthenticated guest signup endpoint (`POST /api/guest/client/create`) discloses whether a given email address already belongs to a registered client. `Guest::create()` throws the error \"This email address is already registered.\" when `Client\\Service::clientAlreadyExists()`",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-x4mh-g4pc-wfc5"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-111053",
+      "ghsa_id": "GHSA-fm3x-cx5r-wwgp",
+      "published_at": "2026-09-11",
+      "title": "Unauthenticated attacker can probe existence of arbitrary files via guest/system/template_exists",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-22",
+        "CWE-200"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 0.1.0, <= 0.8.6",
+      "fixed_version": "0.8.7",
+      "fix_commits": [
+        "e6ca7731c6bce406aba11900a4450e89c4ebdb01"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/config-sample.php",
+          "line_ranges": [
+            [
+              164,
+              169
+            ]
+          ]
+        },
+        {
+          "file_path": "src/di.php",
+          "line_ranges": [
+            [
+              11,
+              16
+            ],
+            [
+              19,
+              26
+            ],
+            [
+              274,
+              288
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/FOSSBilling/Config.php",
+          "functions": [
+            "setConfig",
+            "prettyPrintArrayToPHP"
+          ],
+          "line_ranges": [
+            [
+              11,
+              16
+            ],
+            [
+              128,
+              133
+            ],
+            [
+              157,
+              163
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/FOSSBilling/Doctrine/EntityManagerFactory.php",
+          "functions": [
+            "create"
+          ],
+          "line_ranges": [
+            [
+              15,
+              22
+            ],
+            [
+              32,
+              38
+            ]
+          ]
+        },
+        {
+          "file_path": "src/library/FOSSBilling/UpdatePatcher.php",
+          "functions": [
+            "getPatches",
+            "patch91"
+          ],
+          "line_ranges": [
+            [
+              508,
+              513
+            ],
+            [
+              2444,
+              2449
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A path-traversal flaw in the `guest/system/template_exists` API endpoint lets any unauthenticated attacker probe whether arbitrary files and directories exist anywhere on the server filesystem by submitting `..` sequences in the `file` parameter; the boolean result is returned ve",
+      "reference_urls": [
+        "https://github.com/FOSSBilling/FOSSBilling/security/advisories/GHSA-fm3x-cx5r-wwgp"
+      ]
+    }
+  ]
+}

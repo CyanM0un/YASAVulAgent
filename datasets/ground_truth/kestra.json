@@ -1,0 +1,355 @@
+{
+  "project_id": "kestra",
+  "repo": "kestra-io/kestra",
+  "snapshot_tag": "v1.3.26",
+  "snapshot_sha": "2edfe4bbddcf0e669388cba74ba34e7ed90058d2",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-122263",
+      "ghsa_id": "GHSA-9gp7-896w-m3r7",
+      "published_at": "2026-09-29",
+      "title": "Content-Disposition filename parameter injection in Kestra via an unvalidated `namespace` path segment on the namespace-files export endpoint",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-113",
+        "CWE-116"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 2.0.0",
+      "fixed_version": "2.0.1",
+      "fix_commits": [
+        "1be8ce08f8e86ec7bd4cf79b28a61be033b3b875"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "webserver/src/main/java/io/kestra/webserver/controllers/api/DashboardController.java",
+          "functions": [
+            "fetchChartData",
+            "exportDashboardChart",
+            "assertExportable",
+            "export"
+          ],
+          "line_ranges": [
+            [
+              1,
+              5
+            ],
+            [
+              42,
+              50
+            ],
+            [
+              284,
+              290
+            ],
+            [
+              302,
+              308
+            ],
+            [
+              318,
+              324
+            ],
+            [
+              328,
+              335
+            ]
+          ]
+        },
+        {
+          "file_path": "webserver/src/main/java/io/kestra/webserver/controllers/api/NamespaceFileController.java",
+          "functions": [
+            "importFlow",
+            "exportNamespaceFiles"
+          ],
+          "line_ranges": [
+            [
+              270,
+              276
+            ],
+            [
+              295,
+              301
+            ]
+          ]
+        }
+      ],
+      "root_cause": "`NamespaceFileController.export` builds the `Content-Disposition` response header by directly concatenating the client-controlled `{namespace}` path segment into a quoted `filename=\"...\"` parameter, with **no validation or output-encoding** of the namespace value. A `\"` (double q",
+      "reference_urls": [
+        "https://github.com/kestra-io/kestra/security/advisories/GHSA-9gp7-896w-m3r7"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-122262",
+      "ghsa_id": "GHSA-wq8c-j948-fxjx",
+      "published_at": "2026-09-29",
+      "title": "Verbose error messages leak the internal SQL query and database schema in Kestra via an unvalidated `sort` parameter on multiple list/search endpoints (schema-enumeration oracle)",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-20",
+        "CWE-200",
+        "CWE-209"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= 2.0.0",
+      "fixed_version": "2.0.0",
+      "fix_commits": [
+        "c51b88db6ada81c2ae974b5395bbcd7ffbd69fdc"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "jdbc/src/main/java/io/kestra/jdbc/AbstractJdbcRepository.java",
+          "functions": [
+            "buildQuery",
+            "sort"
+          ],
+          "line_ranges": [
+            [
+              39,
+              44
+            ],
+            [
+              50,
+              55
+            ],
+            [
+              388,
+              393
+            ],
+            [
+              397,
+              403
+            ],
+            [
+              407,
+              412
+            ]
+          ]
+        },
+        {
+          "file_path": "jdbc/src/main/java/io/kestra/jdbc/repository/AbstractJdbcTriggerRepository.java",
+          "functions": [
+            "defaultFilter"
+          ],
+          "line_ranges": [
+            [
+              193,
+              204
+            ]
+          ]
+        },
+        {
+          "file_path": "webserver/src/main/java/io/kestra/webserver/controllers/api/KVController.java",
+          "functions": [
+            "sortMapper"
+          ],
+          "line_ranges": [
+            [
+              49,
+              54
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Multiple JDBC-backed list/search endpoints in Kestra's REST API accept a client-supplied `sort=<field>:<direction>` query parameter and pass `<field>` straight into a jOOQ `ORDER BY` clause **without validating it against a whitelist of sortable columns**. When the field is not a",
+      "reference_urls": [
+        "https://github.com/kestra-io/kestra/security/advisories/GHSA-wq8c-j948-fxjx"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-123350",
+      "ghsa_id": "GHSA-52wv-cgfg-4j6x",
+      "published_at": "2026-09-29",
+      "title": "Kestra executes soft-deleted flows: the execution path resolves flows with `allowDeleted=true` and has no deleted-state check, so a deleted flow keeps running and keeps accessing its secrets after deletion",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-284",
+        "CWE-672"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.3.38",
+      "fixed_version": "1.3.39, 2.0.0",
+      "fix_commits": [
+        "f3395da08783ec273d23bf69db96fce8c1f6665c"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/src/main/java/io/kestra/core/services/FlowService.java",
+          "functions": [
+            "getFlowIfExecutableOrThrow"
+          ],
+          "line_ranges": [
+            [
+              616,
+              622
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Deleting a flow in Kestra (`DELETE /api/v1/{tenant}/flows/{namespace}/{id}`) is a **soft delete**: it writes a new flow revision with `deleted = true`. After deletion the flow disappears from the UI, from flow listings/search, and from `GET .../flows/{namespace}/{id}` (which retu",
+      "reference_urls": [
+        "https://github.com/kestra-io/kestra/security/advisories/GHSA-52wv-cgfg-4j6x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-73245",
+      "ghsa_id": "GHSA-hpj9-grjp-7vc7",
+      "published_at": "2026-08-07",
+      "title": "Unauthenticated management/actuator endpoints exposed on port 8081 (/env, /loggers) bypass API basic-auth",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-306"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "< 2.0.0",
+      "fixed_version": ">= 2.0.0",
+      "fix_commits": [
+        "96a8454461cc5753d0f05a36d06bd5b38f611406"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "cli/src/main/java/io/kestra/cli/AbstractCommand.java",
+          "line_ranges": [
+            [
+              15,
+              20
+            ],
+            [
+              64,
+              70
+            ]
+          ]
+        },
+        {
+          "file_path": "cli/src/main/java/io/kestra/cli/commands/servers/LocalCommand.java",
+          "functions": [
+            "propertiesOverrides"
+          ],
+          "line_ranges": [
+            [
+              28,
+              45
+            ]
+          ]
+        },
+        {
+          "file_path": "cli/src/main/java/io/kestra/cli/services/DefaultStartupHook.java",
+          "line_ranges": [
+            [
+              6,
+              11
+            ],
+            [
+              32,
+              46
+            ]
+          ]
+        },
+        {
+          "file_path": "core/src/main/java/io/kestra/core/contexts/KestraBeansFactory.java",
+          "line_ranges": [
+            [
+              9,
+              14
+            ],
+            [
+              20,
+              25
+            ],
+            [
+              51,
+              59
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Kestra's Micronaut **management endpoints are served on port 8081 with no authentication**, even when the main API (port 8080) has basic-auth enabled. Anyone who can reach `:8081` can read `GET /env` (full resolved environment/configuration) and mutate runtime state via `POST /lo",
+      "reference_urls": [
+        "https://github.com/kestra-io/kestra/security/advisories/GHSA-hpj9-grjp-7vc7"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-73247",
+      "ghsa_id": "GHSA-r56g-q4p6-m3p6",
+      "published_at": "2026-07-23",
+      "title": "SSRF via Pebble http() function allows unauthenticated access to internal services & cloud metadata",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "< 2.0.0",
+      "fixed_version": "2.0.0",
+      "fix_commits": [
+        "96a8454461cc5753d0f05a36d06bd5b38f611406"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "cli/src/main/java/io/kestra/cli/AbstractCommand.java",
+          "line_ranges": [
+            [
+              15,
+              20
+            ],
+            [
+              64,
+              70
+            ]
+          ]
+        },
+        {
+          "file_path": "cli/src/main/java/io/kestra/cli/commands/servers/LocalCommand.java",
+          "functions": [
+            "propertiesOverrides"
+          ],
+          "line_ranges": [
+            [
+              28,
+              45
+            ]
+          ]
+        },
+        {
+          "file_path": "cli/src/main/java/io/kestra/cli/services/DefaultStartupHook.java",
+          "line_ranges": [
+            [
+              6,
+              11
+            ],
+            [
+              32,
+              46
+            ]
+          ]
+        },
+        {
+          "file_path": "core/src/main/java/io/kestra/core/contexts/KestraBeansFactory.java",
+          "line_ranges": [
+            [
+              9,
+              14
+            ],
+            [
+              20,
+              25
+            ],
+            [
+              51,
+              59
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The Pebble template engine's `http()` function in Kestra OSS accepts user-controlled URLs without any validation, allowing Server-Side Request Forgery (SSRF) attacks. An unauthenticated attacker can import a malicious Flow YAML and execute it to access internal services, cloud me",
+      "reference_urls": [
+        "https://github.com/kestra-io/kestra/security/advisories/GHSA-r56g-q4p6-m3p6"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,214 @@
+{
+  "project_id": "shaarli",
+  "repo": "shaarli/Shaarli",
+  "snapshot_tag": "v0.14.0",
+  "snapshot_sha": "4ce90ec205f9c955a7a5e6668e83d0d4770951fc",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-50190",
+      "ghsa_id": "GHSA-xm98-h5jj-64xv",
+      "published_at": "2026-05-28",
+      "title": "Stored XSS via raw bookmark title in document <title> element on public permalink page",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 0.16.1",
+      "fixed_version": ">=0.16.3",
+      "fix_commits": [
+        "b197dd8624b1e979cc9198cadd027428908832f5"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "shaarli_version.php",
+          "line_ranges": [
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Stored XSS in `application/front/controller/visitor/BookmarkListController.php` in Shaarli 0.16.1 and earlier. The `permalink` handler concatenates the raw `$bookmark->getTitle()` into the `pagetitle` template variable and the RainTPL template emits it into the document `<title>`",
+      "reference_urls": [
+        "https://github.com/shaarli/Shaarli/security/advisories/GHSA-xm98-h5jj-64xv"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-48821",
+      "ghsa_id": "GHSA-mw63-f9qj-c5h3",
+      "published_at": "2026-05-23",
+      "title": "DOM-based Cross-Site Scripting (XSS) in Thumbnail Synchronizer",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=v0.16.1",
+      "fixed_version": ">=v0.16.2",
+      "fix_commits": [
+        "e1ef2f4774c6591ac8f4e6260f09363eaf2b5c02"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "shaarli_version.php",
+          "line_ranges": [
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A DOM-based Cross-Site Scripting (XSS) vulnerability exists in the Thumbnail Synchronizer feature of Shaarli. When an administrator runs the thumbnail update process, malicious bookmark titles are returned via an AJAX response and inserted into the DOM using `innerHTML` without p",
+      "reference_urls": [
+        "https://github.com/shaarli/Shaarli/security/advisories/GHSA-mw63-f9qj-c5h3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-48822",
+      "ghsa_id": "GHSA-2hgr-63wv-x462",
+      "published_at": "2026-05-23",
+      "title": "Stored Cross-Site Scripting (XSS) via Markdown Reference Links",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=v0.16.1",
+      "fixed_version": ">=v0.16.2",
+      "fix_commits": [
+        "e1ef2f4774c6591ac8f4e6260f09363eaf2b5c02"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "shaarli_version.php",
+          "line_ranges": [
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A stored Cross-Site Scripting (XSS) vulnerability exists in the Markdown-to-HTML conversion process used in the Bookmark Description field in Shaarli. An authenticated user can inject a malicious `javascript:` URI inside a Markdown link. The payload is converted to HTML without p",
+      "reference_urls": [
+        "https://github.com/shaarli/Shaarli/security/advisories/GHSA-2hgr-63wv-x462"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-48823",
+      "ghsa_id": "GHSA-68qr-fvv8-6mc6",
+      "published_at": "2026-05-23",
+      "title": "Stored Cross-Site Scripting (XSS) in Tags Search",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=v0.16.1",
+      "fixed_version": ">=v0.16.2",
+      "fix_commits": [
+        "e1ef2f4774c6591ac8f4e6260f09363eaf2b5c02"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "shaarli_version.php",
+          "line_ranges": [
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A stored Cross-Site Scripting (XSS) vulnerability exists in the tag filtering functionality of Shaarli. An authenticated user can inject arbitrary JavaScript into the **tags** field when creating a bookmark (Shaare). The malicious payload is stored and later executed when users i",
+      "reference_urls": [
+        "https://github.com/shaarli/Shaarli/security/advisories/GHSA-68qr-fvv8-6mc6"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-24476",
+      "ghsa_id": "GHSA-g3xq-mj52-f8pg",
+      "published_at": "2026-01-23",
+      "title": "Stored XSS via Suggested Tags",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=0.15.0",
+      "fixed_version": ">=0.16.0",
+      "fix_commits": [
+        "ff053b0df1f920b623ad1e9902b2ccf6a8bc073a"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "shaarli_version.php",
+          "line_ranges": [
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Crafting a malicious tag which starting with `\"` prematurely ends the `<input>` tag on the start page and allows an attacker to add arbitrary html leading to a possible XSS attack. Adding a tag such as",
+      "reference_urls": [
+        "https://github.com/shaarli/Shaarli/security/advisories/GHSA-g3xq-mj52-f8pg"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-55291",
+      "ghsa_id": "GHSA-7w7w-pw4j-265h",
+      "published_at": "2025-08-16",
+      "title": "Reflected XSS via searchtags parameter",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-80",
+        "CWE-87"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=0.14.0",
+      "fixed_version": ">=0.15.0",
+      "fix_commits": [
+        "66faa61335a6e72184be64092ff1242ffa4fe5b6",
+        "357ca3ae640ac1ad6a70f28659c35a6b747941ef"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/front/controller/visitor/TagCloudController.php",
+          "functions": [
+            "processRequest"
+          ],
+          "line_ranges": [
+            [
+              87,
+              93
+            ]
+          ]
+        },
+        {
+          "file_path": "shaarli_version.php",
+          "line_ranges": [
+            [
+              1,
+              1
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The input string in the cloud tag page is not properly sanitized. This allows the </title> tag to be prematurely closed, leading to a reflected Cross-Site Scripting (XSS) vulnerability. In the following page:",
+      "reference_urls": [
+        "https://github.com/shaarli/Shaarli/security/advisories/GHSA-7w7w-pw4j-265h"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,155 @@
+{
+  "project_id": "moquette",
+  "repo": "moquette-io/moquette",
+  "snapshot_tag": "v0.18.0",
+  "snapshot_sha": "61aa85004ec2aed82597bef3d70056f252db6cf9",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-85724",
+      "ghsa_id": "GHSA-5f42-97gr-vfhq",
+      "published_at": "2026-08-01",
+      "title": "Pattern-ACL wildcard injection (cross-tenant authorization bypass) plus a remote-unauthenticated DoS cluster, a Will-message authorization bypass, and a cross-session durable-corruption bug",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 0.18.0",
+      "fixed_version": "0.18.1, 0.19.0",
+      "fix_commits": [
+        "f5a323fe782d1505c0097498cb22eb6ec6c96973",
+        "d77753542e262b7aa573dee3c2b05e44439bbd96",
+        "ca17e0be19e86d5e291f4532dfdc94616c8e0049"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "broker/src/main/java/io/moquette/broker/PostOffice.java",
+          "functions": [
+            "publishWill"
+          ],
+          "line_ranges": [
+            [
+              324,
+              330
+            ]
+          ]
+        },
+        {
+          "file_path": "broker/src/main/java/io/moquette/broker/SharedSubscriptionUtils.java",
+          "functions": [
+            "validateShareName"
+          ],
+          "line_ranges": [
+            [
+              67,
+              70
+            ]
+          ]
+        },
+        {
+          "file_path": "broker/src/main/java/io/moquette/BrokerConstants.java",
+          "line_ranges": [
+            [
+              125,
+              130
+            ]
+          ]
+        },
+        {
+          "file_path": "broker/src/main/java/io/moquette/broker/MQTTConnection.java",
+          "functions": [
+            "processSubscribe",
+            "processPublish"
+          ],
+          "line_ranges": [
+            [
+              655,
+              660
+            ],
+            [
+              664,
+              669
+            ],
+            [
+              744,
+              749
+            ]
+          ]
+        },
+        {
+          "file_path": "broker/src/main/java/io/moquette/broker/subscriptions/CTrie.java",
+          "functions": [
+            "recursiveMatch"
+          ],
+          "line_ranges": [
+            [
+              1,
+              6
+            ],
+            [
+              275,
+              280
+            ]
+          ]
+        },
+        {
+          "file_path": "broker/src/main/java/io/moquette/broker/subscriptions/CTrieSubscriptionDirectory.java",
+          "functions": [
+            "init"
+          ],
+          "line_ranges": [
+            [
+              54,
+              66
+            ],
+            [
+              109,
+              121
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Note for @andsel: the Critical fix (pattern-ACL bypass) is already written and tested, but I did NOT open it as a public PR to avoid disclosing the Critical before a fixed release. If you start a \"temporary private fork\" of this advisory and add me as a collaborator (@gigioneggia",
+      "reference_urls": [
+        "https://github.com/moquette-io/moquette/security/advisories/GHSA-5f42-97gr-vfhq"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85058",
+      "ghsa_id": "GHSA-9jjc-fw8x-fmwx",
+      "published_at": "2026-08-01",
+      "title": "Missing Authorization in io.moquette:moquette-broker",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 0.18.0",
+      "fixed_version": "0.18.1, 0.19.0",
+      "fix_commits": [
+        "e23df019f6a11e22c7d2047d4f86d07095466c97",
+        "f5a323fe782d1505c0097498cb22eb6ec6c96973"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "broker/src/main/java/io/moquette/broker/PostOffice.java",
+          "functions": [
+            "publishWill"
+          ],
+          "line_ranges": [
+            [
+              336,
+              342
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Moquette MQTT Broker fails to enforce ACL write permission checks when publishing Will (Last Will and Testament) messages on behalf of disconnected clients. All normal PUBLISH paths (`receivedPublishQos0`, `receivedPublishQos1`, `receivedPublishQos2`) correctly invoke `authorizat",
+      "reference_urls": [
+        "https://github.com/moquette-io/moquette/security/advisories/GHSA-9jjc-fw8x-fmwx"
+      ]
+    }
+  ]
+}

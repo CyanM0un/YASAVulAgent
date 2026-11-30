@@ -1,0 +1,321 @@
+{
+  "project_id": "dataease",
+  "repo": "dataease/dataease",
+  "snapshot_tag": "v2.10.25",
+  "snapshot_sha": "6e7adfda3ca77bbb955ec825e24c9371f7b137ed",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-110790",
+      "ghsa_id": "GHSA-h72x-2xr4-hv49",
+      "published_at": "2026-07-30",
+      "title": "Remote Code Execution via H2 JDBC‑URL Injection (Blacklist Bypass) in DataEase",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-94"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<2.10.26",
+      "fixed_version": "2.10.26",
+      "fix_commits": [
+        "500622f62434db53e832f729300f7eda6ab6b659"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/security/JdbcUrlSecurityPolicy.java",
+          "line_ranges": [
+            [
+              75,
+              86
+            ]
+          ]
+        }
+      ],
+      "root_cause": "DataEase version 2.10.24 is vulnerable to authenticated remote code execution. The existing defence mechanism uses a keyword blacklist to block dangerous H2 keywords `INIT` and `RUNSCRIPT` inside user‑supplied JDBC URLs.",
+      "reference_urls": [
+        "https://github.com/dataease/dataease/security/advisories/GHSA-h72x-2xr4-hv49"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104143",
+      "ghsa_id": "GHSA-h32f-m89w-g35f",
+      "published_at": "2026-07-30",
+      "title": "Stored SQL Injection via dateFormat field templates",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<2.10.26",
+      "fixed_version": "2.10.26",
+      "fix_commits": [
+        "c8cde16056a9e46aa4866ded94db2b250758b337",
+        "04129b006b2a51447fb15f5c32138f39a4fd4fec"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/dataset/manage/DatasetSQLManage.java",
+          "functions": [
+            "getUnionSQLForEdit"
+          ],
+          "line_ranges": [
+            [
+              19,
+              24
+            ],
+            [
+              172,
+              177
+            ]
+          ]
+        },
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/engine/utils/Utils.java",
+          "functions": [
+            "transGroupFieldToSql"
+          ],
+          "line_ranges": [
+            [
+              583,
+              590
+            ]
+          ]
+        },
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/manage/EngineManage.java",
+          "functions": [
+            "initLocalDataSource"
+          ],
+          "line_ranges": [
+            [
+              179,
+              185
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An authenticated DataEase user can store a SQL injection payload in a dataset field's custom `dateFormat`. The value is spliced unescaped into the `'%s'` format slot of `DE_STR_TO_DATE`/`DE_STR_TO_DATE_T`/`DE_DATE_FORMAT` SQL templates and executed when a chart using the field is",
+      "reference_urls": [
+        "https://github.com/dataease/dataease/security/advisories/GHSA-h32f-m89w-g35f"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104142",
+      "ghsa_id": "GHSA-gcr3-cj2q-gj4q",
+      "published_at": "2026-07-30",
+      "title": "Stored SQL Injection in group-field binning bounds",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<2.10.26",
+      "fixed_version": "2.10.26",
+      "fix_commits": [
+        "59191a17657b75d0721e428c10bc0065c3310b17",
+        "04129b006b2a51447fb15f5c32138f39a4fd4fec"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/engine/utils/Utils.java",
+          "functions": [
+            "transGroupFieldToSql"
+          ],
+          "line_ranges": [
+            [
+              572,
+              577
+            ],
+            [
+              580,
+              585
+            ]
+          ]
+        },
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/manage/EngineManage.java",
+          "functions": [
+            "initLocalDataSource"
+          ],
+          "line_ranges": [
+            [
+              179,
+              185
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An authenticated DataEase user can store a SQL injection payload in a dataset group-field's binning bounds (`min`/`max`/`startTime`/`endTime`). When a chart built on that field is rendered, the payload is spliced unescaped into the generated SQL and executed, yielding stored SQL",
+      "reference_urls": [
+        "https://github.com/dataease/dataease/security/advisories/GHSA-gcr3-cj2q-gj4q"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-104141",
+      "ghsa_id": "GHSA-8hgp-vw27-hxph",
+      "published_at": "2026-07-30",
+      "title": "SQL Injection in datasource metadata identifiers",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<2.10.26",
+      "fixed_version": "2.10.26",
+      "fix_commits": [
+        "181bb5cb95a1174f04689b3b6042d5e0c71b782d",
+        "04129b006b2a51447fb15f5c32138f39a4fd4fec",
+        "c13145b5d452beee2735429b9f65226ff5d7cc8c"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/provider/CalciteProvider.java",
+          "functions": [
+            "init",
+            "fetchResultField",
+            "fetchTableField",
+            "getStatement",
+            "getDataResult",
+            "getTableFiledSql"
+          ],
+          "line_ranges": [
+            [
+              73,
+              78
+            ],
+            [
+              104,
+              116
+            ],
+            [
+              262,
+              270
+            ],
+            [
+              349,
+              368
+            ],
+            [
+              390,
+              395
+            ],
+            [
+              681,
+              687
+            ]
+          ]
+        },
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/engine/utils/Utils.java",
+          "line_ranges": [
+            [
+              36,
+              42
+            ]
+          ]
+        },
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/manage/EngineManage.java",
+          "functions": [
+            "initLocalDataSource"
+          ],
+          "line_ranges": [
+            [
+              179,
+              185
+            ]
+          ]
+        },
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/share/server/XpackShareServer.java",
+          "functions": [
+            "VisitorPermissionsRequest"
+          ],
+          "line_ranges": [
+            [
+              40,
+              45
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An authenticated DataEase user can inject arbitrary SQL through datasource metadata identifiers (schema name, connection username, table/database name). These values are spliced verbatim into metadata queries that are executed with a plain JDBC `Statement`, giving SQL injection a",
+      "reference_urls": [
+        "https://github.com/dataease/dataease/security/advisories/GHSA-8hgp-vw27-hxph"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-102756",
+      "ghsa_id": "GHSA-6pfp-pqvf-xvfg",
+      "published_at": "2026-07-30",
+      "title": "DataEase bar-horizontal Axis Label Tooltip Stored Cross-Site Scripting",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<2.10.26",
+      "fixed_version": "2.10.26",
+      "fix_commits": [
+        "04129b006b2a51447fb15f5c32138f39a4fd4fec"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/manage/EngineManage.java",
+          "functions": [
+            "initLocalDataSource"
+          ],
+          "line_ranges": [
+            [
+              179,
+              185
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Some DataEase AntV chart axis label tooltips render chart data with `innerHTML`. In a `bar-horizontal` chart, a category value is displayed as the left axis label. If the value is longer than the axis label `lengthLimit`, DataEase truncates it on the chart and shows the full valu",
+      "reference_urls": [
+        "https://github.com/dataease/dataease/security/advisories/GHSA-6pfp-pqvf-xvfg"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-102755",
+      "ghsa_id": "GHSA-pjh9-r96g-pcqw",
+      "published_at": "2026-07-30",
+      "title": "DataEase Datasource/Dataset Folder Name Stored Cross-Site Scripting",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<2.10.26",
+      "fixed_version": "2.10.26",
+      "fix_commits": [
+        "04129b006b2a51447fb15f5c32138f39a4fd4fec"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "core/core-backend/src/main/java/io/dataease/datasource/manage/EngineManage.java",
+          "functions": [
+            "initLocalDataSource"
+          ],
+          "line_ranges": [
+            [
+              179,
+              185
+            ]
+          ]
+        }
+      ],
+      "root_cause": "DataEase stores datasource and dataset folder names without sufficient HTML escaping. An attacker who can create a folder can save an HTML payload in the `name` field. When another user opens the \"Move to\" dialog and types in the search box, the frontend reads the folder name fro",
+      "reference_urls": [
+        "https://github.com/dataease/dataease/security/advisories/GHSA-pjh9-r96g-pcqw"
+      ]
+    }
+  ]
+}

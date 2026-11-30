@@ -1,0 +1,201 @@
+{
+  "project_id": "traccar",
+  "repo": "traccar/traccar",
+  "snapshot_tag": "v6.12.2",
+  "snapshot_sha": "b4ebcde9aee22f3e8607d0c57b64236cf3b3022c",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-104203",
+      "ghsa_id": "GHSA-w59q-j9pg-pw7x",
+      "published_at": "2026-10-17",
+      "title": "Authentication bypass via path parameters exposes protected device media",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-200",
+        "CWE-288"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 5.1, < 6.15.0",
+      "fixed_version": "6.15.0",
+      "fix_commits": [
+        "f6f22ea32a7c6d51f2cdc923cca6d3b2621a205a"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/traccar/web/WebModule.java",
+          "line_ranges": [
+            [
+              17,
+              30
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/traccar/web/WebServer.java",
+          "functions": [
+            "initWebApp"
+          ],
+          "line_ranges": [
+            [
+              47,
+              52
+            ],
+            [
+              164,
+              169
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Traccar's media authentication filter and Jetty's media Servlet assign different routing meanings to a path-parameter variant of a protected media",
+      "reference_urls": [
+        "https://github.com/traccar/traccar/security/advisories/GHSA-w59q-j9pg-pw7x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-52852",
+      "ghsa_id": "GHSA-6qh3-234v-r254",
+      "published_at": "2026-06-09",
+      "title": "Traccar <= 6.13.3: Uncontrolled Infinite Loop DoS via Group Parent Cycle",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-674"
+      ],
+      "yasa_category": "open_exploration",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 6.13.3",
+      "fixed_version": "6.14.0",
+      "fix_commits": [
+        "8f6f59ac29d8b1222254e938672a0d99098fd800"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/traccar/api/BaseObjectResource.java",
+          "functions": [
+            "update"
+          ],
+          "line_ranges": [
+            [
+              27,
+              32
+            ],
+            [
+              104,
+              111
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/traccar/helper/model/AttributeUtil.java",
+          "functions": [
+            "lookup"
+          ],
+          "line_ranges": [
+            [
+              45,
+              56
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/traccar/storage/Storage.java",
+          "line_ranges": [
+            [
+              25,
+              30
+            ]
+          ]
+        }
+      ],
+      "root_cause": "- **Repository:** `traccar/traccar` - **Affected product:** Traccar GPS Tracking Server",
+      "reference_urls": [
+        "https://github.com/traccar/traccar/security/advisories/GHSA-6qh3-234v-r254"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-52851",
+      "ghsa_id": "GHSA-jx5h-fxhc-cc9w",
+      "published_at": "2026-06-09",
+      "title": "Traccar <= 6.13.3 Authenticated Blind SQL Injection in DELETE /api/permissions",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 6.13.3",
+      "fixed_version": "6.14.0",
+      "fix_commits": [
+        "cd0dbaf5df806139f508cbafaba20b34e62b499e"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/traccar/model/Permission.java",
+          "line_ranges": [
+            [
+              1,
+              5
+            ],
+            [
+              52,
+              57
+            ]
+          ]
+        },
+        {
+          "file_path": "src/main/java/org/traccar/storage/DatabaseStorage.java",
+          "functions": [
+            "addPermission"
+          ],
+          "line_ranges": [
+            [
+              228,
+              242
+            ]
+          ]
+        }
+      ],
+      "root_cause": "- **Repository:** `traccar/traccar` - **Affected product:** Traccar GPS Tracking Server",
+      "reference_urls": [
+        "https://github.com/traccar/traccar/security/advisories/GHSA-jx5h-fxhc-cc9w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25649",
+      "ghsa_id": "GHSA-ccc7-4r59-4pp7",
+      "published_at": "2026-02-22",
+      "title": "Authorization Code Theft via Open Redirect in OIDC Provider Endpoints",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-352",
+        "CWE-601"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 6.7.0, < 6.15.0",
+      "fixed_version": "6.15.0",
+      "fix_commits": [
+        "187720cf5fdb1b0a72fce854060ee6a01d75b7fe"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "src/main/java/org/traccar/web/WellKnownServlet.java",
+          "functions": [
+            "WellKnownServlet"
+          ],
+          "line_ranges": [
+            [
+              46,
+              54
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Authenticated users can steal OAuth 2.0 authorization codes by exploiting an open redirect vulnerability in two OIDC-related endpoints. The `redirect_uri` parameter is not validated against a whitelist, allowing attackers to redirect authorization codes to attacker-controlled URL",
+      "reference_urls": [
+        "https://github.com/traccar/traccar/security/advisories/GHSA-ccc7-4r59-4pp7"
+      ]
+    }
+  ]
+}

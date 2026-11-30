@@ -1,0 +1,852 @@
+{
+  "project_id": "freescout",
+  "repo": "freescout-help-desk/freescout",
+  "snapshot_tag": "1.8.225",
+  "snapshot_sha": "74fa4b7d4f8288f8d3fb1d343308d3289c4d72e2",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-107393",
+      "ghsa_id": "GHSA-9cm3-qvj2-8hg4",
+      "published_at": "2026-08-29",
+      "title": "Stored HTML Injection in Administrator Alert Emails via Spoofed CF-Connecting-IP Header",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79",
+        "CWE-116"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<1.8.235",
+      "fixed_version": "1.8.235",
+      "fix_commits": [
+        "0f41f5cabb581de156ec8eb344ff6c0e6e0cc66a",
+        "ab2772536811d5de6e23121c5d086aeb50f3db2c"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Console/Commands/LogsMonitor.php",
+          "functions": [
+            "handle"
+          ],
+          "line_ranges": [
+            [
+              103,
+              120
+            ]
+          ]
+        },
+        {
+          "file_path": "overrides/symfony/http-foundation/Request.php",
+          "functions": [
+            "getClientIps"
+          ],
+          "line_ranges": [
+            [
+              894,
+              899
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Console/Commands/FetchEmails.php",
+          "functions": [
+            "processMessage"
+          ],
+          "line_ranges": [
+            [
+              1025,
+              1030
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Conversation.php",
+          "functions": [
+            "isInChatMode"
+          ],
+          "line_ranges": [
+            [
+              2721,
+              2734
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Http/Controllers/ConversationsController.php",
+          "functions": [
+            "conversationsFilterQuery"
+          ],
+          "line_ranges": [
+            [
+              3213,
+              3218
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Http/Controllers/MailboxesController.php",
+          "functions": [
+            "updateSave"
+          ],
+          "line_ranges": [
+            [
+              268,
+              274
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A stored HTML injection vulnerability exists in Freescout's log monitoring alert email system. When `APP_CLOUDFLARE_IS_USED` is enabled, the application trusts the `CF-Connecting-IP` header without validation, allowing attackers to inject arbitrary HTML into administrator alert e",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-9cm3-qvj2-8hg4"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-103984",
+      "ghsa_id": "GHSA-cr68-27qv-p5m4",
+      "published_at": "2026-08-14",
+      "title": "Incomplete fix for CVE-2026-40570: load_customer_info exposes cross-visibility customer PII",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-862"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<1.8.231",
+      "fixed_version": "1.8.231",
+      "fix_commits": [
+        "f0f8fd56253f1d7f42569ad30fb96375a473817a",
+        "196f3663d56271844edece2995b55bb36134c4f4"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Http/Controllers/ConversationsController.php",
+          "functions": [
+            "ajax"
+          ],
+          "line_ranges": [
+            [
+              2418,
+              2423
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_classmap.php",
+          "line_ranges": [
+            [
+              78,
+              83
+            ],
+            [
+              2028,
+              2034
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_psr4.php",
+          "line_ranges": [
+            [
+              81,
+              86
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_static.php",
+          "line_ranges": [
+            [
+              133,
+              138
+            ],
+            [
+              582,
+              587
+            ],
+            [
+              1099,
+              1104
+            ],
+            [
+              3049,
+              3055
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/installed.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ],
+            [
+              175,
+              181
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/guzzlehttp/promises/src/functions_include.php",
+          "line_ranges": [
+            [
+              2,
+              6
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The fix for CVE-2026-40570 (GHSA-w77q-wjfp-c822), shipped in 1.8.213, added a mailbox-access check to the `load_customer_info` AJAX action but did not add the customer-visibility check that the same controller applies elsewhere. When an administrator has enabled the \"limit user c",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-cr68-27qv-p5m4"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-103985",
+      "ghsa_id": "GHSA-m4hc-rc98-38jc",
+      "published_at": "2026-08-14",
+      "title": "FreeScout: a restricted agent can lift their own admin-imposed \"see only assigned conversations\" restriction via profile save",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-269",
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<1.8.231",
+      "fixed_version": "1.8.231",
+      "fix_commits": [
+        "83030464eec3c03712ad988b81f069b372c45399",
+        "196f3663d56271844edece2995b55bb36134c4f4"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Http/Controllers/UsersController.php",
+          "functions": [
+            "profileSave"
+          ],
+          "line_ranges": [
+            [
+              263,
+              268
+            ],
+            [
+              283,
+              292
+            ]
+          ]
+        },
+        {
+          "file_path": "resources/views/users/profile.blade.php",
+          "line_ranges": [
+            [
+              185,
+              191
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_classmap.php",
+          "line_ranges": [
+            [
+              78,
+              83
+            ],
+            [
+              2028,
+              2034
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_psr4.php",
+          "line_ranges": [
+            [
+              81,
+              86
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_static.php",
+          "line_ranges": [
+            [
+              133,
+              138
+            ],
+            [
+              582,
+              587
+            ],
+            [
+              1099,
+              1104
+            ],
+            [
+              3049,
+              3055
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/installed.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ],
+            [
+              175,
+              181
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreeScout: a restricted agent can lift their own admin-imposed \"see only assigned conversations\" restriction via profile save",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-m4hc-rc98-38jc"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85742",
+      "ghsa_id": "GHSA-2g42-f97q-973x",
+      "published_at": "2026-08-14",
+      "title": "Conditional stored admin XSS via failed-job details",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<1.8.230",
+      "fixed_version": "1.8.230",
+      "fix_commits": [
+        "3f508d41a01bd754ef78a7fab38743f141bd1714",
+        "5ce756de00d024d9616f0961dedec565bd5ffacc"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Http/Kernel.php",
+          "line_ranges": [
+            [
+              45,
+              50
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Misc/Helper.php",
+          "functions": [
+            "cspNonce",
+            "cspMetaTag"
+          ],
+          "line_ranges": [
+            [
+              2596,
+              2606
+            ],
+            [
+              2622,
+              2630
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Console/Commands/FetchEmails.php",
+          "functions": [
+            "separateReply"
+          ],
+          "line_ranges": [
+            [
+              1592,
+              1597
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Http/Controllers/MailboxesController.php",
+          "functions": [
+            "ajax"
+          ],
+          "line_ranges": [
+            [
+              730,
+              737
+            ],
+            [
+              781,
+              788
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Listeners/SendNotificationToUsers.php",
+          "functions": [
+            "handle"
+          ],
+          "line_ranges": [
+            [
+              56,
+              61
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreeScout 1.8.229 contains a conditional stored cross-site scripting issue in the administrator failed-job details view. A pre-authenticated attacker can place an HTML payload in a failed login email value. If Logs Monitoring is enabled for the `users` activity log and the result",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-2g42-f97q-973x"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85743",
+      "ghsa_id": "GHSA-6w8v-qp43-vg2h",
+      "published_at": "2026-08-14",
+      "title": "Server-side request forgery via incomplete outbound host validation and unguarded download sinks",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-918"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<1.8.230",
+      "fixed_version": "1.8.230",
+      "fix_commits": [
+        "09799fd4bcf731704bc2099a87bca0cf18d20acb",
+        "a4c587cf1fff87eae7d3e4f297fa4cc81ba28704",
+        "5ce756de00d024d9616f0961dedec565bd5ffacc"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Http/Controllers/MailboxesController.php",
+          "functions": [
+            "ajax"
+          ],
+          "line_ranges": [
+            [
+              730,
+              737
+            ],
+            [
+              781,
+              788
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Misc/Helper.php",
+          "functions": [
+            "checkAppVersion",
+            "downloadRemoteFile",
+            "utf8Encode",
+            "sanitizeRemoteUrl",
+            "checkUrlIpAndHost",
+            "setCurlDefaultOptions"
+          ],
+          "line_ranges": [
+            [
+              47,
+              52
+            ],
+            [
+              922,
+              927
+            ],
+            [
+              932,
+              938
+            ],
+            [
+              1530,
+              1535
+            ],
+            [
+              1984,
+              1997
+            ],
+            [
+              2024,
+              2037
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Providers/AppServiceProvider.php",
+          "functions": [
+            "boot"
+          ],
+          "line_ranges": [
+            [
+              41,
+              47
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Console/Commands/FetchEmails.php",
+          "functions": [
+            "separateReply"
+          ],
+          "line_ranges": [
+            [
+              1592,
+              1597
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Http/Kernel.php",
+          "line_ranges": [
+            [
+              45,
+              50
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreeScout 1.8.229 contains multiple server-side request forgery paths in outbound URL and host handling. The tested issues include unguarded remote download sinks, incomplete restricted-host validation, an unguarded port-test sink, accepted encoded loopback hosts, and redirect va",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-6w8v-qp43-vg2h"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85744",
+      "ghsa_id": "GHSA-v8vc-cmf9-gg2c",
+      "published_at": "2026-08-14",
+      "title": "Conversation Merge Cross-Mailbox Authorization Bypass",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-863"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<1.8.227",
+      "fixed_version": "1.8.227",
+      "fix_commits": [
+        "7c485c96bef7188c276906200250ce9d8a2bdfeb",
+        "bf6d0abf5c3be257cb837579a367ef3d5a8c4381"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Http/Controllers/ConversationsController.php",
+          "functions": [
+            "ajax"
+          ],
+          "line_ranges": [
+            [
+              2260,
+              2266
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_classmap.php",
+          "line_ranges": [
+            [
+              719,
+              725
+            ],
+            [
+              731,
+              737
+            ],
+            [
+              768,
+              784
+            ],
+            [
+              1500,
+              1506
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/autoload_static.php",
+          "line_ranges": [
+            [
+              1740,
+              1746
+            ],
+            [
+              1752,
+              1758
+            ],
+            [
+              1789,
+              1805
+            ],
+            [
+              2521,
+              2527
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/installed.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ],
+            [
+              175,
+              181
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/guzzlehttp/guzzle/src/Cookie/SetCookie.php",
+          "line_ranges": [
+            [
+              1,
+              410
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/guzzlehttp/guzzle/src/Handler/CurlFactory.php",
+          "line_ranges": [
+            [
+              1,
+              585
+            ]
+          ]
+        }
+      ],
+      "root_cause": "There is a broken access control bug in the conversation merge feature. When an agent tries to merge conversations, the application checks whether the agent has permission to view the target conversation. But a logic flaw wipes out that check result before it gets used. This lets",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-v8vc-cmf9-gg2c"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-62851",
+      "ghsa_id": "GHSA-wqq7-4q7m-273v",
+      "published_at": "2026-07-15",
+      "title": "Cross-mailbox conversation existence / internal-id disclosure via the search-by-number (`#`) shortcut (missing mailbox authorization)",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200",
+        "CWE-639"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<1.8.226",
+      "fixed_version": "1.8.226",
+      "fix_commits": [
+        "4e197d8ce97eb6610ef71402d8c2512824a9a1b5",
+        "779adccea091faa11ba3d0a22e76a6a3fe297053"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Http/Controllers/ConversationsController.php",
+          "functions": [
+            "search"
+          ],
+          "line_ranges": [
+            [
+              2922,
+              2928
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/installed.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ],
+            [
+              175,
+              181
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/guzzlehttp/promises/src/functions_include.php",
+          "line_ranges": [
+            [
+              2,
+              6
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreeScout scopes all conversation access per mailbox: an agent (a non-admin `user`) may only read conversations in mailboxes they are a member of. This is enforced on the conversation page (`ConversationsController::view()` calls `$this->authorize('viewCached', $conversation)`) a",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-wqq7-4q7m-273v"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-62852",
+      "ghsa_id": "GHSA-w668-wq26-6c94",
+      "published_at": "2026-07-15",
+      "title": "Missing Authorization and Exposure of Sensitive Information to an Unauthorized Actor and Authorization Bypass Through User-Controlled Key in freescout",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200",
+        "CWE-639",
+        "CWE-862"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<1.8.226",
+      "fixed_version": "1.8.226",
+      "fix_commits": [
+        "e47a54a5af6c57181ef99711326f5886e940b776",
+        "779adccea091faa11ba3d0a22e76a6a3fe297053"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Events/RealtimeConvNewThread.php",
+          "functions": [
+            "dispatchSelf"
+          ],
+          "line_ranges": [
+            [
+              88,
+              103
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/composer/installed.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ],
+            [
+              175,
+              181
+            ]
+          ]
+        },
+        {
+          "file_path": "vendor/guzzlehttp/promises/src/functions_include.php",
+          "line_ranges": [
+            [
+              2,
+              6
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreeScout's realtime Polycast implementation allows a restricted authenticated user to receive new messages, internal notes, recipient details, and attachment download URLs belonging to conversations they are not authorized to view. The vulnerability affects users configured with",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-w668-wq26-6c94"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-62856",
+      "ghsa_id": "GHSA-gh3r-jh6q-wrvj",
+      "published_at": "2026-07-15",
+      "title": "Cross-User Notification Data Disclosure via LIKE Wildcard Injection in Polycast Channel Query",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89",
+        "CWE-200",
+        "CWE-639"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<1.8.226",
+      "fixed_version": "1.8.226",
+      "fix_commits": [
+        "1f4deee6369d89a70d291248499883b5bfdb99ff",
+        "656cb2349cd3bb11f04f01c1587900dfb423a855",
+        "779adccea091faa11ba3d0a22e76a6a3fe297053"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Events/RealtimeConvView.php",
+          "functions": [
+            "dispatchSelf"
+          ],
+          "line_ranges": [
+            [
+              2,
+              7
+            ],
+            [
+              110,
+              113
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Events/RealtimeConvViewFinish.php",
+          "functions": [
+            "channelName"
+          ],
+          "line_ranges": [
+            [
+              4,
+              9
+            ],
+            [
+              59,
+              62
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Notifications/BroadcastNotification.php",
+          "functions": [
+            "fetchPayloadData"
+          ],
+          "line_ranges": [
+            [
+              68,
+              73
+            ],
+            [
+              77,
+              83
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Providers/PolycastServiceProvider.php",
+          "functions": [
+            "boot"
+          ],
+          "line_ranges": [
+            [
+              85,
+              98
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Broadcasting/Broadcasters/PolycastBroadcaster.php",
+          "functions": [
+            "auth"
+          ],
+          "line_ranges": [
+            [
+              63,
+              72
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Misc/Helper.php",
+          "functions": [
+            "sqlLikeOperator"
+          ],
+          "line_ranges": [
+            [
+              1823,
+              1828
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `polycast/receive` endpoint in FreeScout v1.8.225 constructs a SQL LIKE query using user-supplied channel names without escaping LIKE wildcards (`%`, `_`). The broadcast authentication only validates channels prefixed with `private-` or `presence-`. By supplying `%` as the ch",
+      "reference_urls": [
+        "https://github.com/freescout-help-desk/freescout/security/advisories/GHSA-gh3r-jh6q-wrvj"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,731 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-30",
+  "subsets": {
+    "quick": [
+      "traccar",
+      "moquette",
+      "freshrss",
+      "freescout"
+    ],
+    "java": [
+      "halo",
+      "traccar",
+      "kestra",
+      "a2a-java",
+      "emissary",
+      "mariadb-connector-j",
+      "async-http-client",
+      "moquette",
+      "dataease",
+      "openrefine"
+    ],
+    "php": [
+      "kimai",
+      "mantisbt",
+      "kanboard",
+      "freshrss",
+      "freescout",
+      "invoiceplane",
+      "yeswiki",
+      "fossbilling",
+      "shaarli",
+      "flarum"
+    ],
+    "full": [
+      "halo",
+      "traccar",
+      "kestra",
+      "a2a-java",
+      "emissary",
+      "mariadb-connector-j",
+      "async-http-client",
+      "moquette",
+      "dataease",
+      "openrefine",
+      "kimai",
+      "mantisbt",
+      "kanboard",
+      "freshrss",
+      "freescout",
+      "invoiceplane",
+      "yeswiki",
+      "fossbilling",
+      "shaarli",
+      "flarum"
+    ]
+  },
+  "projects": [
+    {
+      "id": "halo",
+      "repo": "halo-dev/halo",
+      "url": "https://github.com/halo-dev/halo",
+      "language": "Java",
+      "framework": "Spring Boot",
+      "local_dir": "datasets/repos/halo",
+      "ground_truth": "datasets/ground_truth/halo.json",
+      "snapshot": {
+        "tag": "v2.20.12",
+        "pinned_sha": "156a30496c3d3e2f446a0987248ff12f6ecfc4f0",
+        "committed_at": "2024-12-17T07:06:08Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "Dockerfile",
+          "e2e/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 1851,
+        "by_ext": {
+          ".java": 1156,
+          ".js": 13,
+          ".ts": 682
+        }
+      },
+      "cve_count": 2,
+      "vuln_group_counts": {
+        "injection": 1,
+        "info_leak": 0,
+        "logic_auth": 1
+      }
+    },
+    {
+      "id": "traccar",
+      "repo": "traccar/traccar",
+      "url": "https://github.com/traccar/traccar",
+      "language": "Java",
+      "framework": "Jetty / Jersey",
+      "local_dir": "datasets/repos/traccar",
+      "ground_truth": "datasets/ground_truth/traccar.json",
+      "snapshot": {
+        "tag": "v6.12.2",
+        "pinned_sha": "b4ebcde9aee22f3e8607d0c57b64236cf3b3022c",
+        "committed_at": "2026-02-27T15:01:22Z"
+      },
+      "docker": {
+        "has_dockerfile": false,
+        "dockerfile_paths": []
+      },
+      "source_profile": {
+        "yasa_files": 1439,
+        "by_ext": {
+          ".java": 1433,
+          ".py": 6
+        }
+      },
+      "cve_count": 4,
+      "vuln_group_counts": {
+        "injection": 1,
+        "info_leak": 1,
+        "logic_auth": 2
+      }
+    },
+    {
+      "id": "kestra",
+      "repo": "kestra-io/kestra",
+      "url": "https://github.com/kestra-io/kestra",
+      "language": "Java",
+      "framework": "Micronaut",
+      "local_dir": "datasets/repos/kestra",
+      "ground_truth": "datasets/ground_truth/kestra.json",
+      "snapshot": {
+        "tag": "v1.3.26",
+        "pinned_sha": "2edfe4bbddcf0e669388cba74ba34e7ed90058d2",
+        "committed_at": "2026-06-30T12:16:10Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          ".devcontainer/Dockerfile",
+          "Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 2112,
+        "by_ext": {
+          ".java": 1889,
+          ".py": 1,
+          ".js": 19,
+          ".ts": 203
+        }
+      },
+      "cve_count": 5,
+      "vuln_group_counts": {
+        "injection": 1,
+        "info_leak": 1,
+        "logic_auth": 3
+      }
+    },
+    {
+      "id": "a2a-java",
+      "repo": "a2aproject/a2a-java",
+      "url": "https://github.com/a2aproject/a2a-java",
+      "language": "Java",
+      "framework": "Quarkus / Jakarta",
+      "local_dir": "datasets/repos/a2a-java",
+      "ground_truth": "datasets/ground_truth/a2a-java.json",
+      "snapshot": {
+        "tag": "v1.2.0.Final",
+        "pinned_sha": "0b5c1f8d39cbd5171546e6ae6256b2834ab49671",
+        "committed_at": "2026-08-07T12:17:02Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "examples/cloud-deployment/server/Dockerfile",
+          "extras/queue-manager-replicated/tests-multi-instance/quarkus-app-1/Dockerfile",
+          "extras/queue-manager-replicated/tests-multi-instance/quarkus-app-2/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 1089,
+        "by_ext": {
+          ".java": 1070,
+          ".js": 19
+        }
+      },
+      "cve_count": 5,
+      "vuln_group_counts": {
+        "injection": 0,
+        "info_leak": 3,
+        "logic_auth": 2
+      }
+    },
+    {
+      "id": "emissary",
+      "repo": "NationalSecurityAgency/emissary",
+      "url": "https://github.com/NationalSecurityAgency/emissary",
+      "language": "Java",
+      "framework": "Jetty / Jersey",
+      "local_dir": "datasets/repos/emissary",
+      "ground_truth": "datasets/ground_truth/emissary.json",
+      "snapshot": {
+        "tag": "8.23.0",
+        "pinned_sha": "c77ede238fd527a379acbc31e215f5a2b24ea348",
+        "committed_at": "2025-02-21T18:33:55Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "contrib/docker/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 641,
+        "by_ext": {
+          ".java": 637,
+          ".js": 4
+        }
+      },
+      "cve_count": 6,
+      "vuln_group_counts": {
+        "injection": 4,
+        "info_leak": 1,
+        "logic_auth": 1
+      }
+    },
+    {
+      "id": "mariadb-connector-j",
+      "repo": "mariadb-corporation/mariadb-connector-j",
+      "url": "https://github.com/mariadb-corporation/mariadb-connector-j",
+      "language": "Java",
+      "framework": "JDBC Driver",
+      "local_dir": "datasets/repos/mariadb-connector-j",
+      "ground_truth": "datasets/ground_truth/mariadb-connector-j.json",
+      "snapshot": {
+        "tag": "3.5.8",
+        "pinned_sha": "26b34a2f060070beb73515cfd2a49fabc8728843",
+        "committed_at": "2026-03-30T08:29:22Z"
+      },
+      "docker": {
+        "has_dockerfile": false,
+        "dockerfile_paths": []
+      },
+      "source_profile": {
+        "yasa_files": 379,
+        "by_ext": {
+          ".java": 379
+        }
+      },
+      "cve_count": 10,
+      "vuln_group_counts": {
+        "injection": 3,
+        "info_leak": 2,
+        "logic_auth": 5
+      }
+    },
+    {
+      "id": "async-http-client",
+      "repo": "AsyncHttpClient/async-http-client",
+      "url": "https://github.com/AsyncHttpClient/async-http-client",
+      "language": "Java",
+      "framework": "Netty HTTP Client",
+      "local_dir": "datasets/repos/async-http-client",
+      "ground_truth": "datasets/ground_truth/async-http-client.json",
+      "snapshot": {
+        "tag": "async-http-client-project-3.0.12",
+        "pinned_sha": "c07038b44e5206375662b46859672e8f1df9f05a",
+        "committed_at": "2026-08-09T10:17:07Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "client/src/test/resources/dante/Dockerfile",
+          "client/src/test/resources/squid/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 399,
+        "by_ext": {
+          ".java": 399
+        }
+      },
+      "cve_count": 10,
+      "vuln_group_counts": {
+        "injection": 0,
+        "info_leak": 3,
+        "logic_auth": 7
+      }
+    },
+    {
+      "id": "moquette",
+      "repo": "moquette-io/moquette",
+      "url": "https://github.com/moquette-io/moquette",
+      "language": "Java",
+      "framework": "Netty MQTT Broker",
+      "local_dir": "datasets/repos/moquette",
+      "ground_truth": "datasets/ground_truth/moquette.json",
+      "snapshot": {
+        "tag": "v0.18.0",
+        "pinned_sha": "61aa85004ec2aed82597bef3d70056f252db6cf9",
+        "committed_at": "2024-12-27T11:04:22Z"
+      },
+      "docker": {
+        "has_dockerfile": false,
+        "dockerfile_paths": []
+      },
+      "source_profile": {
+        "yasa_files": 212,
+        "by_ext": {
+          ".java": 212
+        }
+      },
+      "cve_count": 2,
+      "vuln_group_counts": {
+        "injection": 0,
+        "info_leak": 0,
+        "logic_auth": 2
+      }
+    },
+    {
+      "id": "dataease",
+      "repo": "dataease/dataease",
+      "url": "https://github.com/dataease/dataease",
+      "language": "Java",
+      "framework": "Spring Boot",
+      "local_dir": "datasets/repos/dataease",
+      "ground_truth": "datasets/ground_truth/dataease.json",
+      "snapshot": {
+        "tag": "v2.10.25",
+        "pinned_sha": "6e7adfda3ca77bbb955ec825e24c9371f7b137ed",
+        "committed_at": "2026-06-25T02:35:48Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 1324,
+        "by_ext": {
+          ".java": 1031,
+          ".js": 13,
+          ".ts": 280
+        }
+      },
+      "cve_count": 6,
+      "vuln_group_counts": {
+        "injection": 6,
+        "info_leak": 0,
+        "logic_auth": 0
+      }
+    },
+    {
+      "id": "openrefine",
+      "repo": "OpenRefine/OpenRefine",
+      "url": "https://github.com/OpenRefine/OpenRefine",
+      "language": "Java",
+      "framework": "Jetty / Butterfly",
+      "local_dir": "datasets/repos/openrefine",
+      "ground_truth": "datasets/ground_truth/openrefine.json",
+      "snapshot": {
+        "tag": "3.8.2",
+        "pinned_sha": "965561ec0ea4acdbf624738c8c0b288b2abc68bf",
+        "committed_at": "2024-07-08T17:36:08Z"
+      },
+      "docker": {
+        "has_dockerfile": false,
+        "dockerfile_paths": []
+      },
+      "source_profile": {
+        "yasa_files": 1248,
+        "by_ext": {
+          ".java": 1026,
+          ".py": 2,
+          ".js": 220
+        }
+      },
+      "cve_count": 4,
+      "vuln_group_counts": {
+        "injection": 4,
+        "info_leak": 0,
+        "logic_auth": 0
+      }
+    },
+    {
+      "id": "kimai",
+      "repo": "kimai/kimai",
+      "url": "https://github.com/kimai/kimai",
+      "language": "PHP",
+      "framework": "Symfony",
+      "local_dir": "datasets/repos/kimai",
+      "ground_truth": "datasets/ground_truth/kimai.json",
+      "snapshot": {
+        "tag": "2.59.0",
+        "pinned_sha": "8ed666c0eb03c97aa82df109edb8929566fe5f99",
+        "committed_at": "2026-06-05T17:10:10Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 1888,
+        "by_ext": {
+          ".js": 57,
+          ".php": 1831
+        }
+      },
+      "cve_count": 5,
+      "vuln_group_counts": {
+        "injection": 0,
+        "info_leak": 1,
+        "logic_auth": 4
+      }
+    },
+    {
+      "id": "mantisbt",
+      "repo": "mantisbt/mantisbt",
+      "url": "https://github.com/mantisbt/mantisbt",
+      "language": "PHP",
+      "framework": "Plain PHP",
+      "local_dir": "datasets/repos/mantisbt",
+      "ground_truth": "datasets/ground_truth/mantisbt.json",
+      "snapshot": {
+        "tag": "release-2.27.3",
+        "pinned_sha": "c4270e146d12aaeb32c132a368f937f18f3c0df3",
+        "committed_at": "2025-11-03T09:27:02Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "docbook/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 830,
+        "by_ext": {
+          ".js": 334,
+          ".php": 496
+        }
+      },
+      "cve_count": 26,
+      "vuln_group_counts": {
+        "injection": 15,
+        "info_leak": 3,
+        "logic_auth": 8
+      }
+    },
+    {
+      "id": "kanboard",
+      "repo": "kanboard/kanboard",
+      "url": "https://github.com/kanboard/kanboard",
+      "language": "PHP",
+      "framework": "Pico / Plain PHP",
+      "local_dir": "datasets/repos/kanboard",
+      "ground_truth": "datasets/ground_truth/kanboard.json",
+      "snapshot": {
+        "tag": "v1.2.49",
+        "pinned_sha": "f0f7d27007f5a788f14416c548421efd740b7bce",
+        "committed_at": "2026-01-07T03:52:36Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          ".devcontainer/Dockerfile",
+          "Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 1715,
+        "by_ext": {
+          ".py": 1,
+          ".js": 60,
+          ".php": 1654
+        }
+      },
+      "cve_count": 3,
+      "vuln_group_counts": {
+        "injection": 0,
+        "info_leak": 0,
+        "logic_auth": 3
+      }
+    },
+    {
+      "id": "freshrss",
+      "repo": "FreshRSS/FreshRSS",
+      "url": "https://github.com/FreshRSS/FreshRSS",
+      "language": "PHP",
+      "framework": "Minz / Plain PHP",
+      "local_dir": "datasets/repos/freshrss",
+      "ground_truth": "datasets/ground_truth/freshrss.json",
+      "snapshot": {
+        "tag": "1.26.3",
+        "pinned_sha": "697f8f58119cf544be3b46d2209993fbd3d67979",
+        "committed_at": "2025-06-02T21:43:39Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          ".devcontainer/Dockerfile",
+          "Docker/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 477,
+        "by_ext": {
+          ".js": 13,
+          ".php": 464
+        }
+      },
+      "cve_count": 9,
+      "vuln_group_counts": {
+        "injection": 2,
+        "info_leak": 1,
+        "logic_auth": 6
+      }
+    },
+    {
+      "id": "freescout",
+      "repo": "freescout-help-desk/freescout",
+      "url": "https://github.com/freescout-help-desk/freescout",
+      "language": "PHP",
+      "framework": "Laravel",
+      "local_dir": "datasets/repos/freescout",
+      "ground_truth": "datasets/ground_truth/freescout.json",
+      "snapshot": {
+        "tag": "1.8.225",
+        "pinned_sha": "74fa4b7d4f8288f8d3fb1d343308d3289c4d72e2",
+        "committed_at": "2026-06-13T04:52:34Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "vendor/guzzlehttp/guzzle/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 1057,
+        "by_ext": {
+          ".js": 271,
+          ".php": 786
+        }
+      },
+      "cve_count": 9,
+      "vuln_group_counts": {
+        "injection": 2,
+        "info_leak": 3,
+        "logic_auth": 4
+      }
+    },
+    {
+      "id": "invoiceplane",
+      "repo": "InvoicePlane/InvoicePlane",
+      "url": "https://github.com/InvoicePlane/InvoicePlane",
+      "language": "PHP",
+      "framework": "CodeIgniter",
+      "local_dir": "datasets/repos/invoiceplane",
+      "ground_truth": "datasets/ground_truth/invoiceplane.json",
+      "snapshot": {
+        "tag": "v1.6.5",
+        "pinned_sha": "af1cfd845a004023f6c88284e3f9a3eaed0fcfdc",
+        "committed_at": "2026-02-16T12:23:35Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "resources/docker/mariadb/Dockerfile",
+          "resources/docker/nginx/Dockerfile",
+          "resources/docker/php-fpm/Dockerfile",
+          "resources/docker/phpmyadmin/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 376,
+        "by_ext": {
+          ".js": 7,
+          ".php": 369
+        }
+      },
+      "cve_count": 16,
+      "vuln_group_counts": {
+        "injection": 9,
+        "info_leak": 1,
+        "logic_auth": 6
+      }
+    },
+    {
+      "id": "yeswiki",
+      "repo": "YesWiki/yeswiki",
+      "url": "https://github.com/YesWiki/yeswiki",
+      "language": "PHP",
+      "framework": "Custom PHP MVC",
+      "local_dir": "datasets/repos/yeswiki",
+      "ground_truth": "datasets/ground_truth/yeswiki.json",
+      "snapshot": {
+        "tag": "v4.6.6",
+        "pinned_sha": "fa81922f4103630911cbea98ead3c4b7bc786e19",
+        "committed_at": "2026-06-02T10:15:39Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "docker/dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 821,
+        "by_ext": {
+          ".js": 154,
+          ".ts": 10,
+          ".php": 657
+        }
+      },
+      "cve_count": 25,
+      "vuln_group_counts": {
+        "injection": 7,
+        "info_leak": 1,
+        "logic_auth": 17
+      }
+    },
+    {
+      "id": "fossbilling",
+      "repo": "FOSSBilling/FOSSBilling",
+      "url": "https://github.com/FOSSBilling/FOSSBilling",
+      "language": "PHP",
+      "framework": "Symfony / Twig",
+      "local_dir": "datasets/repos/fossbilling",
+      "ground_truth": "datasets/ground_truth/fossbilling.json",
+      "snapshot": {
+        "tag": "0.8.6",
+        "pinned_sha": "0da63688348768ac5ddbbe167a2b0c1403d1f92d",
+        "committed_at": "2026-08-23T14:07:30Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 659,
+        "by_ext": {
+          ".js": 12,
+          ".ts": 18,
+          ".php": 629
+        }
+      },
+      "cve_count": 10,
+      "vuln_group_counts": {
+        "injection": 1,
+        "info_leak": 3,
+        "logic_auth": 6
+      }
+    },
+    {
+      "id": "shaarli",
+      "repo": "shaarli/Shaarli",
+      "url": "https://github.com/shaarli/Shaarli",
+      "language": "PHP",
+      "framework": "Slim / Plain PHP",
+      "local_dir": "datasets/repos/shaarli",
+      "ground_truth": "datasets/ground_truth/shaarli.json",
+      "snapshot": {
+        "tag": "v0.14.0",
+        "pinned_sha": "4ce90ec205f9c955a7a5e6668e83d0d4770951fc",
+        "committed_at": "2024-12-08T13:01:32Z"
+      },
+      "docker": {
+        "has_dockerfile": true,
+        "dockerfile_paths": [
+          "Dockerfile",
+          "tests/docker/alpine319/Dockerfile",
+          "tests/docker/debian8/Dockerfile",
+          "tests/docker/debian9/Dockerfile",
+          "tests/docker/ubuntu16/Dockerfile"
+        ]
+      },
+      "source_profile": {
+        "yasa_files": 305,
+        "by_ext": {
+          ".py": 1,
+          ".js": 18,
+          ".php": 286
+        }
+      },
+      "cve_count": 6,
+      "vuln_group_counts": {
+        "injection": 6,
+        "info_leak": 0,
+        "logic_auth": 0
+      }
+    },
+    {
+      "id": "flarum",
+      "repo": "flarum/framework",
+      "url": "https://github.com/flarum/framework",
+      "language": "PHP",
+      "framework": "Laravel / Flarum",
+      "local_dir": "datasets/repos/flarum",
+      "ground_truth": "datasets/ground_truth/flarum.json",
+      "snapshot": {
+        "tag": "v1.8.2",
+        "pinned_sha": "82e08e3fa5c45327e5168b29fcd09caf5e14516a",
+        "committed_at": "2023-09-22T19:01:59Z"
+      },
+      "docker": {
+        "has_dockerfile": false,
+        "dockerfile_paths": []
+      },
+      "source_profile": {
+        "yasa_files": 1770,
+        "by_ext": {
+          ".js": 205,
+          ".ts": 454,
+          ".php": 1111
+        }
+      },
+      "cve_count": 3,
+      "vuln_group_counts": {
+        "injection": 1,
+        "info_leak": 0,
+        "logic_auth": 2
+      }
+    }
+  ]
+}

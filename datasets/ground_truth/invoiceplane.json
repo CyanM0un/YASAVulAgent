@@ -1,0 +1,953 @@
+{
+  "project_id": "invoiceplane",
+  "repo": "InvoicePlane/InvoicePlane",
+  "snapshot_tag": "v1.6.5",
+  "snapshot_sha": "af1cfd845a004023f6c88284e3f9a3eaed0fcfdc",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-85292",
+      "ghsa_id": "GHSA-346c-gqqq-mrm2",
+      "published_at": "2026-09-04",
+      "title": "Loose Type Comparison in Core Authentication Check (Defense-in-Depth)",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-697"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.7.2",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "efa9f576faa93ba64bef52b09b119e81a5b22fcf"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/core/User_Controller.php",
+          "functions": [
+            "__construct"
+          ],
+          "line_ranges": [
+            [
+              26,
+              32
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `User_Controller` authentication check uses PHP's loose comparison operator (`!=`) instead of strict comparison (`!==`) for the core user_type verification. While not directly exploitable under standard CodeIgniter session handling, this is a defense-in-depth violation in the",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-346c-gqqq-mrm2"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85290",
+      "ghsa_id": "GHSA-g53q-v2pv-xr83",
+      "published_at": "2026-09-04",
+      "title": "Log Injection via Unsanitized User Input in Cron Key Error Logging",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-117"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 1.7.2",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "97fd1b6a0426b132abea16ef767625fb357adb38"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/invoices/controllers/Cron.php",
+          "functions": [
+            "recur"
+          ],
+          "line_ranges": [
+            [
+              23,
+              29
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `Cron::recur()` method logs user-supplied cron key values directly without sanitization when an invalid key is provided, allowing log injection via CRLF characters. An attacker can inject arbitrary fake log entries to corrupt audit trails or suppress security monitoring. **Af",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-g53q-v2pv-xr83"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85291",
+      "ghsa_id": "GHSA-x38q-xhjj-jr8w",
+      "published_at": "2026-09-04",
+      "title": "IDOR: Horizontal Privilege Escalation via Password Change Without Authorization Check",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.7.2",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "7af2cdd1138ab5e9cd4d95333180e617aecc86cf"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/users/controllers/Users.php",
+          "functions": [
+            "form"
+          ],
+          "line_ranges": [
+            [
+              172,
+              177
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/users/views/form.php",
+          "functions": [
+            "show_fields"
+          ],
+          "line_ranges": [
+            [
+              96,
+              102
+            ]
+          ]
+        }
+      ],
+      "root_cause": "_**Duplicate report folded in:** [GHSA-p875-mj5j-x2fc](https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-p875-mj5j-x2fc), a second report of the same `Users::change_password()` authorization gap._ ---",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-x38q-xhjj-jr8w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85289",
+      "ghsa_id": "GHSA-9372-vj68-hmc3",
+      "published_at": "2026-09-04",
+      "title": "Missing CSRF Token Validation on Multiple Delete Endpoints",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.7.2",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "215b8c1acca7560d00b7e463fb1c6fe98235ab95"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/email_templates/controllers/Email_templates.php",
+          "functions": [
+            "form"
+          ],
+          "line_ranges": [
+            [
+              90,
+              95
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/families/controllers/Families.php",
+          "functions": [
+            "form"
+          ],
+          "line_ranges": [
+            [
+              81,
+              86
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/import/controllers/Import.php",
+          "functions": [
+            "form"
+          ],
+          "line_ranges": [
+            [
+              110,
+              115
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/invoices/controllers/Recurring.php",
+          "functions": [
+            "stop"
+          ],
+          "line_ranges": [
+            [
+              59,
+              64
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/payments/controllers/Payments.php",
+          "functions": [
+            "online_logs"
+          ],
+          "line_ranges": [
+            [
+              176,
+              181
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/user_clients/controllers/User_clients.php",
+          "functions": [
+            "create"
+          ],
+          "line_ranges": [
+            [
+              104,
+              109
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Seven controller methods that perform destructive delete operations do not call `ensure_valid_post_request()` to validate the CSRF token. While `Base_Controller` forces POST for URLs containing \"delete\", the POST body itself is not validated for a CSRF token, allowing cross-origi",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-9372-vj68-hmc3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-85274",
+      "ghsa_id": "GHSA-qf9q-2hxm-4wh9",
+      "published_at": "2026-09-04",
+      "title": "CSRF: Recurring Invoice State Change via GET Request Without CSRF Protection",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.7.2",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "2c76ef5655c2c188110a9c1932338e6a3022ea20"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/invoices/controllers/Recurring.php",
+          "functions": [
+            "index"
+          ],
+          "line_ranges": [
+            [
+              50,
+              55
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/invoices/views/partial_invoices_recurring_table.php",
+          "line_ranges": [
+            [
+              41,
+              49
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The `Recurring::stop()` method in `application/modules/invoices/controllers/Recurring.php` allows stopping recurring invoices via a simple GET request without CSRF token validation. An attacker can silently stop recurring billing by embedding an image tag in any page or email vie",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-qf9q-2hxm-4wh9"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-65961",
+      "ghsa_id": "GHSA-35qh-94hc-hm2w",
+      "published_at": "2026-09-28",
+      "title": "Unauthenticated payment forgery: PayPal capture endpoint does not validate currency or amount against the invoice",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-345"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 1.6.2, <= 1.7.2-beta-1",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "9a668fb40bb14b3f40388903c99a268a665e49b5"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/guest/controllers/gateways/Paypal.php",
+          "functions": [
+            "paypal_capture_payment"
+          ],
+          "line_ranges": [
+            [
+              206,
+              225
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/guest/controllers/gateways/Stripe.php",
+          "functions": [
+            "callback"
+          ],
+          "line_ranges": [
+            [
+              145,
+              159
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The guest PayPal payment endpoint `guest/gateways/paypal/paypal_capture_payment/{order_id}` records a payment using the `amount.value` and `invoice_id` taken directly from the PayPal capture response, without validating the payment currency against the store's configured PayPal c",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-35qh-94hc-hm2w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-55589",
+      "ghsa_id": "GHSA-jg68-6mqc-hxcr",
+      "published_at": "2026-09-28",
+      "title": "Non-constant-time cron_key comparison in recurring invoice cron endpoint (CWE-208)",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<= 1.7.1",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "e37c4306ee8768db6d248d109625a4e015f8c17b"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/invoices/models/Mdl_invoices.php",
+          "functions": [
+            "get_invoice_number"
+          ],
+          "line_ranges": [
+            [
+              477,
+              485
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/quotes/models/Mdl_quotes.php",
+          "functions": [
+            "get_quote_number"
+          ],
+          "line_ranges": [
+            [
+              347,
+              355
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/settings/controllers/Ajax.php",
+          "line_ranges": [
+            [
+              20,
+              26
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/setup/models/Mdl_setup.php",
+          "functions": [
+            "save_version",
+            "install_default_settings"
+          ],
+          "line_ranges": [
+            [
+              424,
+              430
+            ],
+            [
+              438,
+              444
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Non-constant-time cron_key comparison in recurring invoice cron endpoint (CWE-208)",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-jg68-6mqc-hxcr"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-55104",
+      "ghsa_id": "GHSA-vm87-2qmm-rhg8",
+      "published_at": "2026-09-28",
+      "title": "Stored XSS in InvoicePlane via CSV import: unescaped payment method name bypasses input filter and executes in administrator sessions",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 1.7.2",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "8ff2cec2dc8a3c177c8f3dca77edba6ffb5ad3e1"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/guest/views/invoices_view.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/guest/views/payments_index.php",
+          "line_ranges": [
+            [
+              35,
+              41
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/guest/views/quotes_view.php",
+          "line_ranges": [
+            [
+              3,
+              9
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/import/models/Mdl_import.php",
+          "functions": [
+            "import_invoice_items",
+            "import_payments"
+          ],
+          "line_ranges": [
+            [
+              292,
+              298
+            ],
+            [
+              368,
+              374
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/invoices/views/view.php",
+          "line_ranges": [
+            [
+              563,
+              569
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/invoices/views/view_sumex.php",
+          "line_ranges": [
+            [
+              597,
+              603
+            ]
+          ]
+        }
+      ],
+      "root_cause": "InvoicePlane defends against XSS with two layers. First, an input filter named **filter_input()** (in **application/core/XSS_Protection_Trait.php**, used by **Admin_Controller** and **Guest_Controller**) strips HTML tags from every POST field. Second, views encode output with **h",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-vm87-2qmm-rhg8"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-54790",
+      "ghsa_id": "GHSA-vv4r-cgmw-w6x2",
+      "published_at": "2026-08-31",
+      "title": "Second-order SQL injection through the unvalidated custom_field_table field in the Custom Fields module",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<= 1.7.1",
+      "fixed_version": "1.7.2",
+      "fix_commits": [
+        "d3724169420758de7687c1a52c0003277aedfa95"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/modules/custom_fields/models/Mdl_custom_fields.php",
+          "functions": [
+            "validation_rules",
+            "used",
+            "delete"
+          ],
+          "line_ranges": [
+            [
+              64,
+              70
+            ],
+            [
+              221,
+              227
+            ],
+            [
+              239,
+              244
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/custom_values/models/Mdl_custom_values.php",
+          "functions": [
+            "used"
+          ],
+          "line_ranges": [
+            [
+              111,
+              118
+            ]
+          ]
+        }
+      ],
+      "root_cause": "_**Duplicate reports folded in:** [GHSA-98vm-2r9v-mpgj](https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-98vm-2r9v-mpgj) (credit: @capt-bl4ck0ut) independently reported the same unvalidated `custom_field_table` identifier._ ---",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-vv4r-cgmw-w6x2"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-39372",
+      "ghsa_id": "GHSA-7j67-2v6p-275v",
+      "published_at": "2026-09-02",
+      "title": "Sensitive Information Disclosure via Unstripped EXIF Metadata in Attachments ",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-200",
+        "CWE-359"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= 1.7.1",
+      "fixed_version": "1 7.2",
+      "fix_commits": [
+        "90381b49d9ff3a817cf25d12d7dc118eb070aa3a"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/helpers/file_security_helper.php",
+          "functions": [
+            "respond_file_message"
+          ],
+          "line_ranges": [
+            [
+              245,
+              250
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/settings/controllers/Settings.php",
+          "functions": [
+            "index",
+            "handleTaxRateDecimalPlaces"
+          ],
+          "line_ranges": [
+            [
+              125,
+              130
+            ],
+            [
+              147,
+              152
+            ],
+            [
+              367,
+              370
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/upload/controllers/Upload.php",
+          "functions": [
+            "move_uploaded_file"
+          ],
+          "line_ranges": [
+            [
+              238,
+              242
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The application allows administrators to upload image files across multiple features (including invoices and quotes). However, the application does not strip EXIF metadata from uploaded images before storing or serving them. As a result, sensitive metadata such as GPS coordinates",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-7j67-2v6p-275v"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-39353",
+      "ghsa_id": "GHSA-v735-2x3r-gwpp",
+      "published_at": "2026-09-08",
+      "title": "Remote Code Execution via Writable Templates Directory  in InvoicePlane v1.7.1",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-98",
+        "CWE-693",
+        "CWE-732"
+      ],
+      "yasa_category": "files_paths_archives_uploads",
+      "vuln_group": "injection",
+      "affected_range": "<= 1.7.1",
+      "fixed_version": "N/A",
+      "fix_commits": [
+        "00e599db25804024eb323cfb751349bf3b1d8e8a"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/core/Admin_Controller.php",
+          "functions": [
+            "check_setup_security"
+          ],
+          "line_ranges": [
+            [
+              85,
+              136
+            ]
+          ]
+        },
+        {
+          "file_path": "application/helpers/e-invoice_helper.php",
+          "functions": [
+            "get_xml_template_files"
+          ],
+          "line_ranges": [
+            [
+              109,
+              132
+            ]
+          ]
+        },
+        {
+          "file_path": "application/helpers/invoice_helper.php",
+          "functions": [
+            "invoice_logo"
+          ],
+          "line_ranges": [
+            [
+              29,
+              35
+            ]
+          ]
+        },
+        {
+          "file_path": "application/language/english/ip_lang.php",
+          "line_ranges": [
+            [
+              288,
+              294
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/guest/controllers/Payments.php",
+          "functions": [
+            "__construct"
+          ],
+          "line_ranges": [
+            [
+              31,
+              51
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A critical Remote Code Execution (RCE) vulnerability exists in InvoicePlane v1.7.1 as a patch bypass of the previously reported LFI vulnerability in v1.7.0. The v1.7.1 patch introduced a whitelist-based template validation system to prevent file inclusion attacks. However, the wh",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-v735-2x3r-gwpp"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-33639",
+      "ghsa_id": "GHSA-34g5-4hfc-g983",
+      "published_at": "2026-09-19",
+      "title": "Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection') in invoiceplane/invoiceplane",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-89"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.7.1",
+      "fixed_version": "patched",
+      "fix_commits": [
+        "8fe41750d7c6fd039ac7353e5311bf4c140c3436",
+        "efec2d28d574ca616f218d758bd5adaa9a60b3a0",
+        "fca7792a24de0a749d881cbbe4af6f58e9545d20"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/language/english/ip_lang.php",
+          "line_ranges": [
+            [
+              634,
+              639
+            ]
+          ]
+        },
+        {
+          "file_path": "application/modules/settings/controllers/Settings.php",
+          "functions": [
+            "index"
+          ],
+          "line_ranges": [
+            [
+              16,
+              21
+            ],
+            [
+              69,
+              91
+            ],
+            [
+              223,
+              228
+            ]
+          ]
+        },
+        {
+          "file_path": "application/core/Admin_Controller.php",
+          "functions": [
+            "sanitize_array"
+          ],
+          "line_ranges": [
+            [
+              16,
+              131
+            ],
+            [
+              136,
+              170
+            ]
+          ]
+        },
+        {
+          "file_path": "application/core/Guest_Controller.php",
+          "functions": [
+            "__construct"
+          ],
+          "line_ranges": [
+            [
+              16,
+              21
+            ],
+            [
+              38,
+              42
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An authenticated SQL Injection (DDL Injection) vulnerability in the Settings module allows an administrator to execute arbitrary Data Definition Language commands. Due to raw user input being interpolated into an `ALTER TABLE` statement, an attacker can intentionally corrupt the",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-34g5-4hfc-g983"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25596",
+      "ghsa_id": "GHSA-3wjq-822q-98f4",
+      "published_at": "2026-02-16",
+      "title": "Stored XSS via Product Unit Name in Invoice Item List",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.7.0",
+      "fixed_version": "patched",
+      "fix_commits": [
+        "93622f2df88a860d89bfee56012cabb2942061d6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/libraries/MY_Form_validation.php",
+          "functions": [
+            "is_unique"
+          ],
+          "line_ranges": [
+            [
+              33,
+              41
+            ]
+          ]
+        },
+        {
+          "file_path": "index.php",
+          "functions": [
+            "env_bool"
+          ],
+          "line_ranges": [
+            [
+              107,
+              113
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A Stored Cross-Site Scripting (XSS) vulnerability exists in InvoicePlane 1.7.0 via the Product Unit Name fields. An authenticated administrator can inject malicious JavaScript that executes when any administrator views an invoice containing a product with the malicious unit. **CV",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-3wjq-822q-98f4"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25595",
+      "ghsa_id": "GHSA-xxvr-2564-6jg6",
+      "published_at": "2026-02-16",
+      "title": "Stored XSS via Invoice Number in Invoice View and Dashboard",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.7.0",
+      "fixed_version": "patched",
+      "fix_commits": [
+        "93622f2df88a860d89bfee56012cabb2942061d6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/libraries/MY_Form_validation.php",
+          "functions": [
+            "is_unique"
+          ],
+          "line_ranges": [
+            [
+              33,
+              41
+            ]
+          ]
+        },
+        {
+          "file_path": "index.php",
+          "functions": [
+            "env_bool"
+          ],
+          "line_ranges": [
+            [
+              107,
+              113
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A Stored Cross-Site Scripting (XSS) vulnerability exists in InvoicePlane 1.7.0 via the Invoice Number field. An authenticated administrator can inject malicious JavaScript that executes when any administrator views the affected invoice or visits the dashboard. **CVSS 3.1 Score:**",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-xxvr-2564-6jg6"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25594",
+      "ghsa_id": "GHSA-wrr7-2f27-8h94",
+      "published_at": "2026-02-16",
+      "title": "Stored XSS via Family Name in Product Form",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.7.0",
+      "fixed_version": "patched",
+      "fix_commits": [
+        "93622f2df88a860d89bfee56012cabb2942061d6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/libraries/MY_Form_validation.php",
+          "functions": [
+            "is_unique"
+          ],
+          "line_ranges": [
+            [
+              33,
+              41
+            ]
+          ]
+        },
+        {
+          "file_path": "index.php",
+          "functions": [
+            "env_bool"
+          ],
+          "line_ranges": [
+            [
+              107,
+              113
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A Stored Cross-Site Scripting (XSS) vulnerability exists in InvoicePlane 1.7.0 via the Family Name field. An authenticated administrator can inject malicious JavaScript that executes when any administrator views the product creation or edit form. **CVSS 3.1 Score:** 4.8 (Medium)",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-wrr7-2f27-8h94"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-25548",
+      "ghsa_id": "GHSA-g6rw-m9mf-33ch",
+      "published_at": "2026-02-16",
+      "title": "Remote Code Execution via Local File Inclusion and Log Poisoning",
+      "severity": "critical",
+      "cwe_ids": [
+        "CWE-94",
+        "CWE-98",
+        "CWE-117"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.7.0",
+      "fixed_version": "patched",
+      "fix_commits": [
+        "93622f2df88a860d89bfee56012cabb2942061d6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/libraries/MY_Form_validation.php",
+          "functions": [
+            "is_unique"
+          ],
+          "line_ranges": [
+            [
+              33,
+              41
+            ]
+          ]
+        },
+        {
+          "file_path": "index.php",
+          "functions": [
+            "env_bool"
+          ],
+          "line_ranges": [
+            [
+              107,
+              113
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A critical Remote Code Execution (RCE) vulnerability exists in InvoicePlane 1.7.0 through a chained Local File Inclusion (LFI) and Log Poisoning attack. An authenticated administrator can execute arbitrary system commands on the server by manipulating the `public_invoice_template",
+      "reference_urls": [
+        "https://github.com/InvoicePlane/InvoicePlane/security/advisories/GHSA-g6rw-m9mf-33ch"
+      ]
+    }
+  ]
+}

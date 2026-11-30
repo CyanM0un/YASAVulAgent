@@ -1,0 +1,136 @@
+{
+  "project_id": "halo",
+  "repo": "halo-dev/halo",
+  "snapshot_tag": "v2.20.12",
+  "snapshot_sha": "156a30496c3d3e2f446a0987248ff12f6ecfc4f0",
+  "cves": [
+    {
+      "cve_id": "CVE-2025-44594",
+      "ghsa_id": "GHSA-5qw7-wc23-wpmm",
+      "published_at": "2026-05-04",
+      "title": "Halo UC attachment upload-from-url insufficiently validates remote URLs ",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=2.24.0",
+      "fixed_version": "2.24.1",
+      "fix_commits": [
+        "3fef742082253b6a90e03c735f9dd57bb1c8b544"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "application/src/main/java/run/halo/app/core/user/service/impl/DefaultAttachmentService.java",
+          "functions": [
+            "getThumbnailLinks"
+          ],
+          "line_ranges": [
+            [
+              1,
+              15
+            ],
+            [
+              19,
+              24
+            ],
+            [
+              160,
+              187
+            ]
+          ]
+        },
+        {
+          "file_path": "application/src/main/java/run/halo/app/infra/DefaultReactiveUrlDataBufferFetcher.java",
+          "line_ranges": [
+            [
+              1,
+              16
+            ],
+            [
+              19,
+              69
+            ]
+          ]
+        },
+        {
+          "file_path": "application/src/main/java/run/halo/app/infra/ReactiveUrlDataBufferFetcher.java",
+          "line_ranges": [
+            [
+              3,
+              8
+            ],
+            [
+              29,
+              32
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A user with permission to use the UC attachment remote upload feature (`POST /apis/uc.api.storage.halo.run/v1alpha1/attachments/-/upload-from-url`)",
+      "reference_urls": [
+        "https://github.com/halo-dev/halo/security/advisories/GHSA-5qw7-wc23-wpmm"
+      ]
+    },
+    {
+      "cve_id": "CVE-2024-56156",
+      "ghsa_id": "GHSA-99mc-ch53-pqh9",
+      "published_at": "2025-04-25",
+      "title": "Halo Security Advisory: File Upload Bypass Leading to Stored XSS and RCE",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=2.20.12",
+      "fixed_version": "2.20.13",
+      "fix_commits": [
+        "24f8d7b57127e2607ec05adb7c912b3decddeb99"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "api/src/main/java/run/halo/app/infra/utils/FileTypeDetectUtils.java",
+          "functions": [
+            "detectFileExtension"
+          ],
+          "line_ranges": [
+            [
+              10,
+              15
+            ],
+            [
+              54,
+              57
+            ]
+          ]
+        },
+        {
+          "file_path": "application/src/main/java/run/halo/app/core/attachment/endpoint/LocalAttachmentUploadHandler.java",
+          "functions": [
+            "validateFile"
+          ],
+          "line_ranges": [
+            [
+              36,
+              41
+            ],
+            [
+              159,
+              164
+            ],
+            [
+              167,
+              182
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A vulnerability has been discovered in Halo that allows attackers to bypass file type validation controls. This bypass enables the upload of malicious files including executables and HTML files, which can lead to stored XSS attacks and potential remote code execution under certai",
+      "reference_urls": [
+        "https://github.com/halo-dev/halo/security/advisories/GHSA-99mc-ch53-pqh9"
+      ]
+    }
+  ]
+}

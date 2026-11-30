@@ -1,0 +1,518 @@
+{
+  "project_id": "freshrss",
+  "repo": "FreshRSS/FreshRSS",
+  "snapshot_tag": "1.26.3",
+  "snapshot_sha": "697f8f58119cf544be3b46d2209993fbd3d67979",
+  "cves": [
+    {
+      "cve_id": "CVE-2025-62166",
+      "ghsa_id": "GHSA-w743-fg6g-mhwh",
+      "published_at": "2026-03-08",
+      "title": "IDOR allows for viewing feeds of any user and leaking tokens when anonymous viewing of default user is enabled",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-284",
+        "CWE-639"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=1.27.1",
+      "fixed_version": "1.28.0",
+      "fix_commits": [
+        "60cf5ea297a17db861e73cd65d7b7862bd6bcc24",
+        "fdd82820f16733b6e07def5b590fd94879e5a520"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Controllers/feedController.php",
+          "functions": [
+            "firstAction"
+          ],
+          "line_ranges": [
+            [
+              13,
+              24
+            ],
+            [
+              28,
+              35
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Controllers/indexController.php",
+          "functions": [
+            "globalAction",
+            "rssAction"
+          ],
+          "line_ranges": [
+            [
+              200,
+              213
+            ],
+            [
+              241,
+              252
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Models/Auth.php",
+          "functions": [
+            "removeAccess"
+          ],
+          "line_ranges": [
+            [
+              170,
+              187
+            ]
+          ]
+        },
+        {
+          "file_path": "app/layout/layout.phtml",
+          "line_ranges": [
+            [
+              53,
+              60
+            ],
+            [
+              64,
+              71
+            ]
+          ]
+        },
+        {
+          "file_path": "lib/Minz/Request.php",
+          "functions": [
+            "isPost"
+          ],
+          "line_ranges": [
+            [
+              560,
+              565
+            ]
+          ]
+        },
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Usually only the default user's feed should be viewable if anonymous viewing is enabled, and feeds of other users should be private. However due to a bug in the auth logic related to master authentication tokens, this restriction is bypassed. Vulnerable piece of code (inside `Fre",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-w743-fg6g-mhwh"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-68932",
+      "ghsa_id": "GHSA-j9wc-gwc6-p786",
+      "published_at": "2025-12-26",
+      "title": "Weak cryptographic randomness in remember-me token and nonce generation",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-338"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "<= v1.27.1",
+      "fixed_version": "1.28.0",
+      "fix_commits": [
+        "57e1a375cbd2db9741ff19167813344f8eff5772",
+        "fdd82820f16733b6e07def5b590fd94879e5a520"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Controllers/javascriptController.php",
+          "functions": [
+            "nonceAction"
+          ],
+          "line_ranges": [
+            [
+              74,
+              85
+            ],
+            [
+              95,
+              101
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Controllers/userController.php",
+          "functions": [
+            "updateUser"
+          ],
+          "line_ranges": [
+            [
+              41,
+              48
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Models/Auth.php",
+          "functions": [
+            "accessNeedsAction"
+          ],
+          "line_ranges": [
+            [
+              217,
+              224
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Models/FormAuth.php",
+          "functions": [
+            "renewCookie"
+          ],
+          "line_ranges": [
+            [
+              52,
+              58
+            ]
+          ]
+        },
+        {
+          "file_path": "lib/lib_install.php",
+          "functions": [
+            "checkRequirements"
+          ],
+          "line_ranges": [
+            [
+              73,
+              79
+            ]
+          ]
+        },
+        {
+          "file_path": "p/f.php",
+          "functions": [
+            "show_default_favicon"
+          ],
+          "line_ranges": [
+            [
+              39,
+              45
+            ],
+            [
+              63,
+              69
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreshRSS uses cryptographically weak random number generators (`mt_rand()` and `uniqid()`) to generate remember-me authentication tokens and challenge-response nonces. This allows attackers to predict valid session",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-j9wc-gwc6-p786"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-59949",
+      "ghsa_id": "GHSA-w7f5-8vf9-f966",
+      "published_at": "2025-12-18",
+      "title": "Logout CSRF leads to DoS via <track src>",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-352"
+      ],
+      "yasa_category": "network_protocol_boundaries",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=1.27.0",
+      "fixed_version": "1.27.1",
+      "fix_commits": [
+        "3f9b7b333102fed5803d06b2366250860a9314c5"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Requires knowing full URL of instance. Can be leaked via `<img referrerpolicy=\"unsafe-url\" src=//attacker.com>` on older FreshRSS i.e. <1.27.0 Save as `feed.xml` and serve it on a webserver:",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-w7f5-8vf9-f966"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-61586",
+      "ghsa_id": "GHSA-w35p-p867-qr4f",
+      "published_at": "2025-09-27",
+      "title": "Directory enumeration by setting path in theme field",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=1.26.3",
+      "fixed_version": "1.27.0",
+      "fix_commits": [
+        "6549932d59aef3b72a9da29294af0f30ffb77af5",
+        "66e2f00223b915c337291c0f34876d6390fb1c80"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Controllers/configureController.php",
+          "functions": [
+            "displayAction"
+          ],
+          "line_ranges": [
+            [
+              47,
+              53
+            ]
+          ]
+        },
+        {
+          "file_path": "app/Models/Themes.php",
+          "functions": [
+            "getList"
+          ],
+          "line_ranges": [
+            [
+              15,
+              20
+            ]
+          ]
+        },
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "An attacker can gain additional information about the server by checking if certain directories exist. See #7722",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-w35p-p867-qr4f"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-59948",
+      "ghsa_id": "GHSA-rwhf-vjjx-gmm9",
+      "published_at": "2025-09-27",
+      "title": "XSS due to lack of CSP on HTML query page",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-79"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.26.3",
+      "fixed_version": "1.27.0",
+      "fix_commits": [
+        "7df6c201f2e6a6521d20718dfd8d9794c7437d1f",
+        "66e2f00223b915c337291c0f34876d6390fb1c80"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "app/Controllers/statsController.php",
+          "functions": [
+            "firstAction"
+          ],
+          "line_ranges": [
+            [
+              30,
+              37
+            ]
+          ]
+        },
+        {
+          "file_path": "app/FreshRSS.php",
+          "functions": [
+            "loadStylesAndScripts"
+          ],
+          "line_ranges": [
+            [
+              149,
+              155
+            ]
+          ]
+        },
+        {
+          "file_path": "p/api/fever.php",
+          "line_ranges": [
+            [
+              1,
+              5
+            ]
+          ]
+        },
+        {
+          "file_path": "p/api/greader.php",
+          "line_ranges": [
+            [
+              28,
+              33
+            ]
+          ]
+        },
+        {
+          "file_path": "p/api/index.php",
+          "line_ranges": [
+            [
+              1,
+              5
+            ]
+          ]
+        },
+        {
+          "file_path": "p/api/pshb.php",
+          "line_ranges": [
+            [
+              6,
+              11
+            ]
+          ]
+        }
+      ],
+      "root_cause": "FreshRSS doesn't sanitize certain event handler attributes in feed content, so by finding a page that renders feed entries without CSP, it was possible to execute a XSS payload. The `Allow API access` setting needs to be enabled by an administrator. The `Allow API access` authent",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-rwhf-vjjx-gmm9"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-54591",
+      "ghsa_id": "GHSA-jf4v-f8p2-8xvq",
+      "published_at": "2025-09-27",
+      "title": "Unauthenticated users are able to read information about feeds/tags of the default user",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-284"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=1.26.3",
+      "fixed_version": "1.27.0",
+      "fix_commits": [
+        "66e2f00223b915c337291c0f34876d6390fb1c80"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "It's possible to read information about feeds and tags of the default admin user due to lack of access checking with `FreshRSS_Auth::hasAccess()` in some tag/feed related endpoints In FreshRSS, controllers usually have a defined `firstAction()` method with an override to make sur",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-jf4v-f8p2-8xvq"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-54592",
+      "ghsa_id": "GHSA-42v4-65f8-5wgr",
+      "published_at": "2025-09-27",
+      "title": "Incomplete Session Termination on Logout in FreshRSS",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-613"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=1.26.3",
+      "fixed_version": "1.27.0",
+      "fix_commits": [
+        "66e2f00223b915c337291c0f34876d6390fb1c80"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Incomplete Session Termination on Logout in FreshRSS",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-42v4-65f8-5wgr"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-59950",
+      "ghsa_id": "GHSA-j66v-hvqx-5vh3",
+      "published_at": "2025-09-27",
+      "title": "Double clickjacking leads to privilege escalation",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-1021"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": "<=1.26.3",
+      "fixed_version": "1.27.0",
+      "fix_commits": [
+        "66e2f00223b915c337291c0f34876d6390fb1c80"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "Due to a bypass of double clickjacking protection (confirmation dialog), it is possible to trick the admin into clicking the Promote button in another user's management page after the admin double clicks on a button inside an attacker-controlled website The buttons on the user de",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-j66v-hvqx-5vh3"
+      ]
+    },
+    {
+      "cve_id": "CVE-2025-57769",
+      "ghsa_id": "GHSA-wm5p-7pr7-c8rw",
+      "published_at": "2025-09-27",
+      "title": "Clickjacking leads to XSS / privilege escalation",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-79",
+        "CWE-1021"
+      ],
+      "yasa_category": "injection_interpretation",
+      "vuln_group": "injection",
+      "affected_range": "<=1.26.3",
+      "fixed_version": "1.27.0",
+      "fix_commits": [
+        "66e2f00223b915c337291c0f34876d6390fb1c80"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "constants.php",
+          "line_ranges": [
+            [
+              6,
+              12
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A specially crafted page can trick a user into executing arbitrary JS code or promoting a user in FreshRSS by obscuring UI elements in iframes. <details>",
+      "reference_urls": [
+        "https://github.com/FreshRSS/FreshRSS/security/advisories/GHSA-wm5p-7pr7-c8rw"
+      ]
+    }
+  ]
+}

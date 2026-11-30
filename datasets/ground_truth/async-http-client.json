@@ -1,0 +1,735 @@
+{
+  "project_id": "async-http-client",
+  "repo": "AsyncHttpClient/async-http-client",
+  "snapshot_tag": "async-http-client-project-3.0.12",
+  "snapshot_sha": "c07038b44e5206375662b46859672e8f1df9f05a",
+  "cves": [
+    {
+      "cve_id": "CVE-2026-107230",
+      "ghsa_id": "GHSA-v2j5-22fr-j62r",
+      "published_at": "2026-09-24",
+      "title": "Pooled connections can still be shared across NTLM, Negotiate and proxy logins",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-346",
+        "CWE-863"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, <= 3.0.13",
+      "fixed_version": "3.0.14",
+      "fix_commits": [
+        "d3bb4d68b41acf5d3ab7541afa9fdfe7ec3ba054"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/channel/ChannelManager.java",
+          "functions": [
+            "call"
+          ],
+          "line_ranges": [
+            [
+              1342,
+              1349
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/channel/NettyConnectListener.java",
+          "functions": [
+            "onFailure",
+            "registerHttp2AndManageSemaphore"
+          ],
+          "line_ranges": [
+            [
+              202,
+              208
+            ],
+            [
+              278,
+              293
+            ],
+            [
+              332,
+              338
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/AsyncHttpClientHandler.java",
+          "functions": [
+            "finishUpdate"
+          ],
+          "line_ranges": [
+            [
+              232,
+              239
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/intercept/ConnectSuccessInterceptor.java",
+          "functions": [
+            "exitAfterHandlingConnect"
+          ],
+          "line_ranges": [
+            [
+              57,
+              63
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/intercept/Redirect30xInterceptor.java",
+          "functions": [
+            "exitAfterHandlingRedirect"
+          ],
+          "line_ranges": [
+            [
+              241,
+              248
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The fix for GHSA-vvp4-63h8-v5pm in 3.0.13 folded the authenticated principal into the HTTP/1.1 connection pool key, so that a connection one principal authenticated with NTLM, Kerberos or SPNEGO is not handed to another. It left three cases out, and a fourth predates it. In each,",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-v2j5-22fr-j62r"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107229",
+      "ghsa_id": "GHSA-qjr7-w8pj-pmv9",
+      "published_at": "2026-09-24",
+      "title": "Incomplete origin checks in the default cookie store allow cookie tossing onto public-suffix and IP-address hosts",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-384",
+        "CWE-1275"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.11, <= 3.0.13",
+      "fixed_version": "3.0.14",
+      "fix_commits": [
+        "7dc5bbc2d0a48aa2a9caf089a626dcfd333168e9"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/cookie/ThreadSafeCookieStore.java",
+          "functions": [
+            "getUnderlying",
+            "requestPath",
+            "hasCookieExpired",
+            "add",
+            "get"
+          ],
+          "line_ranges": [
+            [
+              27,
+              32
+            ],
+            [
+              134,
+              141
+            ],
+            [
+              146,
+              153
+            ],
+            [
+              193,
+              199
+            ],
+            [
+              222,
+              234
+            ],
+            [
+              282,
+              287
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/intercept/Interceptors.java",
+          "functions": [
+            "exitAfterIntercept"
+          ],
+          "line_ranges": [
+            [
+              111,
+              117
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/uri/UriParser.java",
+          "functions": [
+            "computeInitialScheme"
+          ],
+          "line_ranges": [
+            [
+              18,
+              23
+            ],
+            [
+              113,
+              119
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The default `ThreadSafeCookieStore` accepts a `Set-Cookie` whose `Domain` attribute names a host the responding server does not own, in six ways that the origin checks added for CVE-2026-55688 and GHSA-f9m8-cv68-674w do not cover. In each case the cookie is stored under a key tha",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-qjr7-w8pj-pmv9"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107227",
+      "ghsa_id": "GHSA-x8v2-478q-2hvg",
+      "published_at": "2026-09-24",
+      "title": "Unbounded WebSocket permessage-deflate decompression enables a decompression-bomb denial of service when compression is enabled",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-400",
+        "CWE-409"
+      ],
+      "yasa_category": "open_exploration",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, <= 3.0.13",
+      "fixed_version": "3.0.14",
+      "fix_commits": [
+        "b61637f30327f314b7693418f12ce141ac6b2b30"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/AsyncHttpClientConfig.java",
+          "functions": [
+            "isHttp2CleartextEnabled"
+          ],
+          "line_ranges": [
+            [
+              522,
+              527
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/DefaultAsyncHttpClientConfig.java",
+          "functions": [
+            "DefaultAsyncHttpClientConfig",
+            "getWebSocketMaxBufferSize",
+            "Builder",
+            "setWebSocketMaxBufferSize",
+            "build"
+          ],
+          "line_ranges": [
+            [
+              111,
+              116
+            ],
+            [
+              158,
+              163
+            ],
+            [
+              332,
+              337
+            ],
+            [
+              376,
+              381
+            ],
+            [
+              608,
+              613
+            ],
+            [
+              1004,
+              1009
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/config/AsyncHttpClientConfigDefaults.java",
+          "functions": [
+            "defaultEnableAutomaticDecompression"
+          ],
+          "line_ranges": [
+            [
+              49,
+              54
+            ],
+            [
+              182,
+              187
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/channel/ChannelManager.java",
+          "functions": [
+            "isIoType",
+            "initChannel",
+            "updatePipelineForHttpTunneling",
+            "updatePipelineForHttpsTunneling"
+          ],
+          "line_ranges": [
+            [
+              149,
+              154
+            ],
+            [
+              193,
+              198
+            ],
+            [
+              448,
+              454
+            ],
+            [
+              925,
+              931
+            ],
+            [
+              981,
+              987
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/WebSocketHandler.java",
+          "functions": [
+            "handleRead"
+          ],
+          "line_ranges": [
+            [
+              19,
+              24
+            ],
+            [
+              45,
+              50
+            ],
+            [
+              161,
+              168
+            ]
+          ]
+        }
+      ],
+      "root_cause": "With WebSocket compression enabled, the client inflates `permessage-deflate` messages with no limit on the decompressed size. It installed Netty's shared `WebSocketClientCompressionHandler.INSTANCE`, whose inflater is unbounded, and `webSocketMaxFrameSize` and `webSocketMaxBuffer",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-x8v2-478q-2hvg"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107226",
+      "ghsa_id": "GHSA-p2jm-6hj6-9rjg",
+      "published_at": "2026-09-24",
+      "title": "Cookies received over plaintext HTTP can plant, overwrite or delete Secure cookies set over HTTPS",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-384",
+        "CWE-693"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, <= 3.0.13",
+      "fixed_version": "3.0.14",
+      "fix_commits": [
+        "6ec7ee45034d154f502852a962d2891746fb82c1"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/cookie/ThreadSafeCookieStore.java",
+          "functions": [
+            "add",
+            "pathsMatch",
+            "evictExcessCookies",
+            "get",
+            "collectStoredCookies"
+          ],
+          "line_ranges": [
+            [
+              16,
+              26
+            ],
+            [
+              70,
+              81
+            ],
+            [
+              251,
+              257
+            ],
+            [
+              285,
+              296
+            ],
+            [
+              302,
+              308
+            ],
+            [
+              326,
+              342
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The cookie store ignores the scheme a `Set-Cookie` arrived on. draft-ietf-httpbis-rfc6265bis-22 (approved to obsolete RFC 6265, in the RFC Editor queue) Section 5.7 requires a user agent to ignore a cookie with the `Secure` attribute unless it arrived over a secure connection (st",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-p2jm-6hj6-9rjg"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107228",
+      "ghsa_id": "GHSA-2jwh-9rmr-j4xf",
+      "published_at": "2026-09-24",
+      "title": "AsyncHttpClient CookieStore Silently Overrides Caller's Explicit Cookie Header via setHeader (Bypass of CVE-2024-53990 Fix)",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-287"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, <= 3.0.13",
+      "fixed_version": "3.0.14",
+      "fix_commits": [
+        "fd9763620725126c1c8bb0af1ceb9a7523099a5f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/intercept/Redirect30xInterceptor.java",
+          "functions": [
+            "exitAfterHandlingRedirect",
+            "propagatedHeaders"
+          ],
+          "line_ranges": [
+            [
+              215,
+              221
+            ],
+            [
+              457,
+              463
+            ],
+            [
+              480,
+              485
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/request/NettyRequestFactory.java",
+          "functions": [
+            "copyInternedHeaders",
+            "newNettyRequest"
+          ],
+          "line_ranges": [
+            [
+              26,
+              31
+            ],
+            [
+              48,
+              56
+            ],
+            [
+              158,
+              163
+            ],
+            [
+              277,
+              285
+            ]
+          ]
+        }
+      ],
+      "root_cause": "With the cookie store enabled, which is the default, a `Cookie` header that the caller sets on a request with `setHeader` or `addHeader` is thrown away whenever the store holds any cookie for the request's origin: the request's cookie list is written into that header afterwards a",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-2jwh-9rmr-j4xf"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107281",
+      "ghsa_id": "GHSA-vvp4-63h8-v5pm",
+      "published_at": "2026-08-09",
+      "title": "Connection pool key omits the authenticated principal, so an NTLM or Negotiate connection is reused across identities",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-346",
+        "CWE-863"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, <= 3.0.12",
+      "fixed_version": "3.0.13",
+      "fix_commits": [
+        "73813babf51231ee79f7da4f07b777f19f48d34d",
+        "83e552e64cabab2119addb6b47f7c6482997c94e"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/channel/ChannelManager.java",
+          "functions": [
+            "poll",
+            "call"
+          ],
+          "line_ranges": [
+            [
+              320,
+              325
+            ],
+            [
+              510,
+              516
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/AsyncHttpClientHandler.java",
+          "functions": [
+            "finishUpdate"
+          ],
+          "line_ranges": [
+            [
+              29,
+              34
+            ],
+            [
+              234,
+              240
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/handler/intercept/Redirect30xInterceptor.java",
+          "line_ranges": [
+            [
+              27,
+              32
+            ],
+            [
+              147,
+              153
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/request/NettyRequestSender.java",
+          "functions": [
+            "pollPooledChannel",
+            "replayRequest"
+          ],
+          "line_ranges": [
+            [
+              35,
+              40
+            ],
+            [
+              604,
+              610
+            ],
+            [
+              639,
+              645
+            ]
+          ]
+        }
+      ],
+      "root_cause": "NTLM and Negotiate authenticate a *connection*, not a request. Once the handshake completes, the server treats every later request arriving on that socket as coming from the identity that authenticated it. The connection pool key does not include that identity. It is built from t",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-vvp4-63h8-v5pm"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107280",
+      "ghsa_id": "GHSA-f9m8-cv68-674w",
+      "published_at": "2026-08-09",
+      "title": "Cookie Domain attribute is not checked against the public suffix list, so a cookie can be set for co.uk",
+      "severity": "medium",
+      "cwe_ids": [
+        "CWE-1275"
+      ],
+      "yasa_category": "identity_authentication_authorization",
+      "vuln_group": "logic_auth",
+      "affected_range": ">= 3.0.0, <= 3.0.12",
+      "fixed_version": "3.0.13",
+      "fix_commits": [
+        "330267895fe0bdb41bbd027ea6b151d38ee7c23d",
+        "d1f0ccec417092098d40242fee7dfac84bb3c21f"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/cookie/ThreadSafeCookieStore.java",
+          "functions": [
+            "add"
+          ],
+          "line_ranges": [
+            [
+              201,
+              206
+            ]
+          ]
+        }
+      ],
+      "root_cause": "The cookie store decides whether a `Domain` attribute may be accepted using only the domain-matching rule of RFC 6265 Section 5.1.3, which asks whether the request host is the domain or ends with a dot followed by it. Section 5.3 step 5, which additionally requires rejecting a `D",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-f9m8-cv68-674w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107279",
+      "ghsa_id": "GHSA-qhv6-3pmh-95q4",
+      "published_at": "2026-08-09",
+      "title": "Digest mutual authentication is switched off by a peer offering qop=auth-int",
+      "severity": "low",
+      "cwe_ids": [
+        "CWE-303",
+        "CWE-757"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": "= 3.0.12",
+      "fixed_version": "3.0.13",
+      "fix_commits": [
+        "a5422493b638226666a1ecb5f82826c7c7845b99"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/Realm.java",
+          "functions": [
+            "setMaxIterationCount"
+          ],
+          "line_ranges": [
+            [
+              495,
+              513
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A peer can switch off Digest mutual authentication for an entire exchange by offering `qop=\"auth-int\"` in its challenge. Mutual authentication is the part of Digest where the server proves it also knows the shared secret, by returning an `rspauth` value in `Authentication-Info`.",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-qhv6-3pmh-95q4"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107282",
+      "ghsa_id": "GHSA-jmqq-x5g9-9p2w",
+      "published_at": "2026-08-09",
+      "title": "Replay to a different host sends the original host request and credentials to the new host",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-319",
+        "CWE-441",
+        "CWE-522"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 3.0.0, <= 3.0.12",
+      "fixed_version": "3.0.13",
+      "fix_commits": [
+        "15b254514a411623e5f1d8c99ea79c0f82f8a466",
+        "bbc31aed3b044f9f7a126cf689a8c8d7ad2ae1cb"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/NettyResponseFuture.java",
+          "functions": [
+            "getProxyServer"
+          ],
+          "line_ranges": [
+            [
+              94,
+              100
+            ],
+            [
+              146,
+              155
+            ],
+            [
+              374,
+              379
+            ]
+          ]
+        },
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/netty/request/NettyRequestSender.java",
+          "functions": [
+            "replayRequest"
+          ],
+          "line_ranges": [
+            [
+              1467,
+              1477
+            ]
+          ]
+        }
+      ],
+      "root_cause": "When a request is replayed onto a different host, the client updates only the current request and leaves the target request pointing at the original host. Four consumers read that stale value, and each one sends the first host's request, credentials, or both to the second host. A",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-jmqq-x5g9-9p2w"
+      ]
+    },
+    {
+      "cve_id": "CVE-2026-107231",
+      "ghsa_id": "GHSA-rqf5-2wxv-rjf4",
+      "published_at": "2026-08-09",
+      "title": "Digest challenge without a usable nonce downgrades to Basic and sends the password in cleartext",
+      "severity": "high",
+      "cwe_ids": [
+        "CWE-319",
+        "CWE-522",
+        "CWE-757"
+      ],
+      "yasa_category": "secrets_sensitive_data",
+      "vuln_group": "info_leak",
+      "affected_range": ">= 3.0.0.Beta1, <= 3.0.12",
+      "fixed_version": "3.0.13",
+      "fix_commits": [
+        "8376866aa9b5a7653ad19db9d472692f875caa83",
+        "c8d639bf6ac341d377d610a93570bcd15565f1a6"
+      ],
+      "vulnerable_locations": [
+        {
+          "file_path": "client/src/main/java/org/asynchttpclient/Realm.java",
+          "functions": [
+            "parseWWWAuthenticateHeader",
+            "parseProxyAuthenticateHeader",
+            "endOfQuotedString"
+          ],
+          "line_ranges": [
+            [
+              515,
+              521
+            ],
+            [
+              545,
+              551
+            ],
+            [
+              572,
+              577
+            ],
+            [
+              638,
+              651
+            ],
+            [
+              664,
+              671
+            ]
+          ]
+        }
+      ],
+      "root_cause": "A Digest challenge that does not yield a usable nonce is treated as a Basic challenge. The client then answers it with `Authorization: Basic`, which carries the username and password base64 encoded and so recoverable by anyone who sees the request. Any of these is enough, sent by",
+      "reference_urls": [
+        "https://github.com/AsyncHttpClient/async-http-client/security/advisories/GHSA-rqf5-2wxv-rjf4"
+      ]
+    }
+  ]
+}

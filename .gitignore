@@ -20,3 +20,11 @@ logs/yasa*.log
 targets/*
 !targets/README.md
 !targets/registry.json
+
+# benchmark dataset: keep manifests & ground truth, ignore clones and run outputs
+datasets/repos/*
+datasets/runs/*
+!datasets/repos/.gitkeep
+!datasets/runs/.gitkeep
+
+evaluations

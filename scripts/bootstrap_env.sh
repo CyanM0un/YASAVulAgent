@@ -222,6 +222,38 @@ PY
     rm -rf "$ROOT/.yasa-dl"
 fi
 
+# ---------------------------------- 3.5. Source-built Node wrapper for YASA
+# Upstream v0.3.3 pkg binary mangles its embedded tree-sitter-php.wasm as UTF-8,
+# breaking PhpAnalyzer. Compiling YASA-Engine from source and invoking dist/main.js
+# via the bundled Node runtime uses the intact disk node_modules/tree-sitter-php.wasm.
+ENGINE_SRC="$PLATFORM_DIR/yasa/engine-src"
+if [ ! -f "$ENGINE_SRC/dist/main.js" ]; then
+    log "3.5/4 building YASA-Engine $ENGINE_VERSION from source (fixes PHP WASM loader)"
+    rm -rf "$ENGINE_SRC"
+    git clone --depth 1 --branch "$ENGINE_VERSION" "https://github.com/antgroup/YASA-Engine.git" "$ENGINE_SRC" \
+        || die "could not clone antgroup/YASA-Engine ($ENGINE_VERSION)"
+    ln -sfn ../node_modules "$ENGINE_SRC/node_modules"
+    (
+        cd "$ENGINE_SRC"
+        "$PLATFORM_DIR/codegraph/node" ./node_modules/typescript/bin/tsc \
+            || die "TypeScript build failed for YASA-Engine"
+        mkdir -p dist
+        printf '{"buildDate":"%s","commitHash":"%s-src"}\n' "$(date +%Y%m%d)" "$ENGINE_VERSION" > dist/build-version.json
+    )
+    rm -f "$PLATFORM_DIR/yasa/yasa"
+    cat > "$PLATFORM_DIR/yasa/yasa" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NODE_BIN="${YASA_NODE_BIN:-$DIR/../codegraph/node}"
+if [ ! -x "$NODE_BIN" ]; then
+    NODE_BIN="$(command -v node)"
+fi
+exec "$NODE_BIN" --max-old-space-size=11264 --expose-gc "$DIR/engine-src/dist/main.js" "$@"
+WRAPPER
+    chmod +x "$PLATFORM_DIR/yasa/yasa"
+fi
+
 # ------------------------------------------------------------ 4. smoke test
 log "4/4 smoke checks"
 for required in "yasa/yasa" "ripgrep/rg" "scc/scc" "codegraph/bin/codegraph"; do
