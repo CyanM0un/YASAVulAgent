@@ -175,20 +175,22 @@ def _extract_runtime_hints(repo: Path, manifests: list[str]) -> dict[str, Any]:
     if "composer.json" in manifests:
         try:
             data = json.loads((repo / "composer.json").read_text(encoding="utf-8"))
-            req = data.get("require") or {}
-            php_ver = req.get("php")
-            if php_ver:
-                hints["php_constraint"] = str(php_ver)
-            exts = sorted(k for k in req if str(k).startswith("ext-"))[:20]
-            if exts:
-                hints["php_extensions"] = exts
-            if (repo / "vendor" / "autoload.php").is_file():
-                hints["php_autoloader"] = "vendor/autoload.php"
-                hints["vendor_committed"] = True
-            else:
-                hints["vendor_committed"] = False
-        except (OSError, json.JSONDecodeError, TypeError):
+            if isinstance(data, dict):
+                req = data.get("require")
+                if isinstance(req, dict):
+                    php_ver = req.get("php")
+                    if php_ver is not None and not isinstance(php_ver, (dict, list)):
+                        hints["php_constraint"] = str(php_ver)
+                    exts = sorted(str(k) for k in req if str(k).startswith("ext-"))[:20]
+                    if exts:
+                        hints["php_extensions"] = exts
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
+        if (repo / "vendor" / "autoload.php").is_file():
+            hints["php_autoloader"] = "vendor/autoload.php"
+            hints["vendor_committed"] = True
+        else:
+            hints["vendor_committed"] = False
 
     if "pom.xml" in manifests:
         try:
@@ -220,10 +222,13 @@ def _extract_runtime_hints(repo: Path, manifests: list[str]) -> dict[str, Any]:
     if "package.json" in manifests:
         try:
             data = json.loads((repo / "package.json").read_text(encoding="utf-8"))
-            engines = data.get("engines") or {}
-            if engines.get("node"):
-                hints["node_constraint"] = str(engines["node"])
-        except (OSError, json.JSONDecodeError, TypeError):
+            if isinstance(data, dict):
+                engines = data.get("engines")
+                if isinstance(engines, dict):
+                    node_ver = engines.get("node")
+                    if node_ver is not None and not isinstance(node_ver, (dict, list)):
+                        hints["node_constraint"] = str(node_ver)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
             pass
 
     return hints

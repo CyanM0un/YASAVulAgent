@@ -333,6 +333,52 @@ class EvaluationHarnessTests(unittest.TestCase):
         errs = dataset_common.validate_ground_truth_doc(bad_doc)
         self.assertTrue(any("third-party path not allowed" in e for e in errs))
 
+    def test_evaluator_binds_file_lines_parses_source_prefix_and_is_order_independent(self) -> None:
+        cve_b = {
+            "cve_id": "CVE-2026-2001",
+            "cwe_ids": ["CWE-89"],
+            "yasa_category": "injection_interpretation",
+            "vuln_group": "injection",
+            "vulnerable_locations": [
+                {"file_path": "app/B.php", "line_ranges": [[100, 105]]},
+            ],
+        }
+        # 1. Primary A.php:100 + evidence B.php:700 must NOT combine into a B.php:100 match
+        cross_file_finding = {
+            "finding_id": "f-cross",
+            "title": "SQLi in A",
+            "cwe_id": "CWE-89",
+            "category": "injection_interpretation",
+            "file_path": "app/A.php",
+            "line_start": 100,
+            "line_end": 105,
+            "source_sink": [],
+            "evidence_refs": ["app/B.php:700"],
+            "description": "Primary in A, distant reference in B",
+        }
+        level, score, _ = evaluate_dataset.score_finding_against_cve(cross_file_finding, cve_b)
+        self.assertEqual(level, "needs_review")
+        self.assertEqual(score, 60)
+
+        # 2. Workspace source:<path>:<lines> format must be parsed and bound accurately
+        source_prefixed_finding = {
+            **cross_file_finding,
+            "finding_id": "f-source-prefix",
+            "evidence_refs": ["source:app/B.php:100-104"],
+        }
+        level, score, _ = evaluate_dataset.score_finding_against_cve(source_prefixed_finding, cve_b)
+        self.assertEqual(level, "auto_matched")
+        self.assertEqual(score, 100)
+
+        # 3. Reordering multiple vulnerable_locations must yield identical score/level
+        loc_with_lines = {"file_path": "app/B.php", "line_ranges": [[100, 105]]}
+        loc_without_lines = {"file_path": "app/B.php", "functions": ["otherFunc"]}
+        cve_order_1 = {**cve_b, "vulnerable_locations": [loc_with_lines, loc_without_lines]}
+        cve_order_2 = {**cve_b, "vulnerable_locations": [loc_without_lines, loc_with_lines]}
+        res1 = evaluate_dataset.score_finding_against_cve(cross_file_finding, cve_order_1)
+        res2 = evaluate_dataset.score_finding_against_cve(cross_file_finding, cve_order_2)
+        self.assertEqual(res1[:2], res2[:2])
+
 
 class RegistryIntegrityTests(unittest.TestCase):
     def test_real_dataset_registry_and_ground_truth_are_valid(self) -> None:

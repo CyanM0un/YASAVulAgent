@@ -135,47 +135,94 @@ def load_run_findings(run_dir: Path) -> tuple[list[dict[str, Any]], dict[str, An
     return findings, usage_summary
 
 
-def _extract_paths_from_finding(finding: dict[str, Any]) -> set[str]:
-    paths: set[str] = set()
+_EVIDENCE_LOC_RE = re.compile(
+    r"^(?:source:)?([^:\s]+?\.(?:java|php|xml|yml|yaml|twig|jsp|html))(?::(\d+)(?:-(\d+))?)?",
+    re.IGNORECASE,
+)
+
+
+def _extract_location_evidences(finding: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract bound (path, line_start, line_end, is_primary) evidence records from a finding."""
+    evidences: list[dict[str, Any]] = []
+    seen: set[tuple[str, int, int, bool]] = set()
+
+    def _add(raw_path: str, line_start: int = 0, line_end: int = 0, *, is_primary: bool = False) -> None:
+        norm = normalize_rel_path(raw_path)
+        if not norm:
+            return
+        start = max(0, int(line_start or 0))
+        end = max(start, int(line_end or start)) if start > 0 else 0
+        key = (norm, start, end, is_primary)
+        if key not in seen:
+            seen.add(key)
+            evidences.append(
+                {"path": norm, "line_start": start, "line_end": end, "is_primary": is_primary}
+            )
+
     if finding.get("file_path"):
-        paths.add(normalize_rel_path(finding["file_path"]))
+        _add(
+            str(finding["file_path"]),
+            int(finding.get("line_start") or 0),
+            int(finding.get("line_end") or 0),
+            is_primary=True,
+        )
+
     for item in list(finding.get("evidence_refs") or []) + list(finding.get("source_sink") or []):
-        text = str(item or "")
-        # Extract file path before :line suffix if present
-        m = re.match(r"^([^:\s]+?\.(?:java|php|xml|yml|yaml|twig|jsp|html))(?::\d+)?", text.strip())
+        text = str(item or "").strip()
+        m = _EVIDENCE_LOC_RE.match(text)
         if m:
-            paths.add(normalize_rel_path(m.group(1)))
-    return {p for p in paths if p}
+            start = int(m.group(2)) if m.group(2) else 0
+            end = int(m.group(3)) if m.group(3) else start
+            _add(m.group(1), start, end, is_primary=False)
+
+    return evidences
+
+
+def _extract_paths_from_finding(finding: dict[str, Any]) -> set[str]:
+    return {ev["path"] for ev in _extract_location_evidences(finding)}
+
+
+def _single_path_matches(finding_path: str, gt_path: str) -> bool:
+    gt_norm = normalize_rel_path(gt_path)
+    if not finding_path or not gt_norm:
+        return False
+    return (
+        finding_path == gt_norm
+        or finding_path.endswith("/" + gt_norm)
+        or gt_norm.endswith("/" + finding_path)
+    )
 
 
 def _path_matches(finding_paths: set[str], gt_path: str) -> bool:
-    gt_norm = normalize_rel_path(gt_path)
-    if not gt_norm:
-        return False
-    for fp in finding_paths:
-        if fp == gt_norm or fp.endswith("/" + gt_norm) or gt_norm.endswith("/" + fp):
-            return True
-    return False
+    return any(_single_path_matches(fp, gt_path) for fp in finding_paths)
 
 
 def _line_or_symbol_matches(
     finding: dict[str, Any],
     loc: dict[str, Any],
     line_tolerance: int = DEFAULT_LINE_TOLERANCE,
+    *,
+    matched_line_coords: list[tuple[int, int]] | None = None,
 ) -> bool:
-    # 1. Check line overlap with tolerance when both sides provide line coordinates
-    f_start = int(finding.get("line_start") or 0)
-    f_end = max(f_start, int(finding.get("line_end") or f_start))
+    # 1. Check line overlap with tolerance using ONLY line coordinates bound to this file
+    if matched_line_coords is None:
+        f_start = int(finding.get("line_start") or 0)
+        f_end = max(f_start, int(finding.get("line_end") or f_start)) if f_start > 0 else 0
+        coords = [(f_start, f_end)] if f_start > 0 else []
+    else:
+        coords = [(s, e) for s, e in matched_line_coords if s > 0]
+
     line_ranges = [
         rng for rng in (loc.get("line_ranges") or [])
         if isinstance(rng, list) and len(rng) == 2
     ]
-    has_line_coords = bool(line_ranges) and f_start > 0
+    has_line_coords = bool(line_ranges) and bool(coords)
     if has_line_coords:
-        for rng in line_ranges:
-            r_start, r_end = int(rng[0]), int(rng[1])
-            if f_start <= r_end + line_tolerance and f_end >= r_start - line_tolerance:
-                return True
+        for f_start, f_end in coords:
+            for rng in line_ranges:
+                r_start, r_end = int(rng[0]), int(rng[1])
+                if f_start <= r_end + line_tolerance and f_end >= r_start - line_tolerance:
+                    return True
 
     # 2. Check distinctive function/symbol mention with boundary matching.
     # Generic dispatcher/controller names (e.g., 'ajax', 'handle') must NOT match
@@ -219,32 +266,34 @@ def _type_compatible(finding: dict[str, Any], cve: dict[str, Any]) -> tuple[bool
     return False, False
 
 
-def score_finding_against_cve(
+def _score_location(
     finding: dict[str, Any],
-    cve: dict[str, Any],
+    loc: dict[str, Any],
+    matching_evidences: list[dict[str, Any]],
     *,
-    line_tolerance: int = DEFAULT_LINE_TOLERANCE,
+    exact_type: bool,
+    same_group: bool,
+    line_tolerance: int,
 ) -> tuple[str, int, str]:
-    """Return (match_level, score, reason) where match_level in {'auto_matched', 'needs_review', 'none'}."""
-    f_paths = _extract_paths_from_finding(finding)
-    matched_loc = None
-    symbol_or_line_ok = False
-    for loc in cve.get("vulnerable_locations") or []:
-        if _path_matches(f_paths, loc.get("file_path", "")):
-            matched_loc = loc
-            if _line_or_symbol_matches(finding, loc, line_tolerance=line_tolerance):
-                symbol_or_line_ok = True
-                break
-
-    if matched_loc is None:
-        return "none", 0, ""
-
-    exact_type, same_group = _type_compatible(finding, cve)
-    has_gt_lines = bool(matched_loc.get("line_ranges"))
-    has_finding_lines = int(finding.get("line_start") or 0) > 0
+    matched_line_coords = [
+        (ev["line_start"], ev["line_end"])
+        for ev in matching_evidences
+        if ev["line_start"] > 0
+    ]
+    symbol_or_line_ok = _line_or_symbol_matches(
+        finding,
+        loc,
+        line_tolerance=line_tolerance,
+        matched_line_coords=matched_line_coords,
+    )
+    has_gt_lines = bool(
+        [rng for rng in (loc.get("line_ranges") or []) if isinstance(rng, list) and len(rng) == 2]
+    )
+    has_finding_lines = bool(matched_line_coords)
+    has_primary_match = any(ev.get("is_primary") for ev in matching_evidences)
     if symbol_or_line_ok and exact_type:
         return "auto_matched", 100, "file + line/symbol + exact CWE/category"
-    if symbol_or_line_ok and same_group:
+    if symbol_or_line_ok and same_group and has_primary_match:
         return "auto_matched", 85, "file + line/symbol + same vuln_group"
     if exact_type and not (has_gt_lines and has_finding_lines):
         return "auto_matched", 75, "file + exact CWE/category (no line coordinates to disambiguate)"
@@ -253,6 +302,36 @@ def score_finding_against_cve(
     if symbol_or_line_ok or same_group:
         return "needs_review", 50, "file match with partial line/type agreement"
     return "needs_review", 30, "same file only (different CWE/category)"
+
+
+def score_finding_against_cve(
+    finding: dict[str, Any],
+    cve: dict[str, Any],
+    *,
+    line_tolerance: int = DEFAULT_LINE_TOLERANCE,
+) -> tuple[str, int, str]:
+    """Return (match_level, score, reason) where match_level in {'auto_matched', 'needs_review', 'none'}."""
+    evidences = _extract_location_evidences(finding)
+    exact_type, same_group = _type_compatible(finding, cve)
+    best: tuple[str, int, str] = ("none", 0, "")
+    for loc in cve.get("vulnerable_locations") or []:
+        gt_path = loc.get("file_path", "")
+        matching_evidences = [
+            ev for ev in evidences if _single_path_matches(ev["path"], gt_path)
+        ]
+        if not matching_evidences:
+            continue
+        candidate = _score_location(
+            finding,
+            loc,
+            matching_evidences,
+            exact_type=exact_type,
+            same_group=same_group,
+            line_tolerance=line_tolerance,
+        )
+        if candidate[1] > best[1]:
+            best = candidate
+    return best
 
 
 def _compute_prf(tp: int, fp: int, fn: int) -> dict[str, Any]:

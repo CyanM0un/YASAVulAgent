@@ -218,6 +218,78 @@ class StageBHandoffTests(unittest.TestCase):
             finally:
                 ws.close()
 
+    def test_record_entry_omitted_kind_preserves_existing_kind_on_conflict(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = WorkspaceStore(Path(tmp) / "workspace.sqlite")
+            try:
+                # Brand-new entry with omitted entry_kind defaults to 'http'
+                default_entry = ws.record_entry(
+                    path="app/Http/Controllers/HomeController.php",
+                    line_start=10,
+                    line_end=20,
+                    name="HomeController@index",
+                    input_origin="GET /",
+                    registration="routes/web.php:10",
+                    activation="GET /",
+                    input_binding="query",
+                    trust_boundary="auth",
+                    evidence_refs=["source:app/Http/Controllers/HomeController.php:10-20"],
+                )
+                self.assertEqual(default_entry["entry_kind"], "http")
+
+                # Save as event_broadcast, then re-record omitting entry_kind -> must preserve event_broadcast
+                first = ws.record_entry(
+                    path="app/Events/ConversationUpdated.php",
+                    line_start=15,
+                    line_end=45,
+                    name="ConversationUpdated::broadcastOn",
+                    input_origin="pusher channel",
+                    registration="routes/channels.php:12",
+                    activation="event dispatch",
+                    input_binding="event payload",
+                    trust_boundary="auth",
+                    evidence_refs=["source:app/Events/ConversationUpdated.php:15-45"],
+                    entry_kind="event_broadcast",
+                    entity="Conversation",
+                )
+                self.assertEqual(first["entry_kind"], "event_broadcast")
+
+                updated_omit = ws.record_entry(
+                    path="app/Events/ConversationUpdated.php",
+                    line_start=15,
+                    line_end=50,
+                    name="ConversationUpdated::broadcastOn",
+                    input_origin="pusher channel",
+                    registration="routes/channels.php:12",
+                    activation="event dispatch",
+                    input_binding="event payload updated",
+                    trust_boundary="auth",
+                    evidence_refs=["source:app/Events/ConversationUpdated.php:15-50"],
+                )
+                self.assertEqual(updated_omit["entry_kind"], "event_broadcast")
+                self.assertEqual(updated_omit["entity"], "Conversation")
+                filtered = ws.list_entries(entry_kind="event_broadcast")
+                self.assertEqual([e["entry_id"] for e in filtered], [first["entry_id"]])
+
+                # Explicit new valid entry_kind still updates the column
+                updated_explicit = ws.record_entry(
+                    path="app/Events/ConversationUpdated.php",
+                    line_start=15,
+                    line_end=50,
+                    name="ConversationUpdated::broadcastOn",
+                    input_origin="pusher channel",
+                    registration="routes/channels.php:12",
+                    activation="event dispatch",
+                    input_binding="event payload updated",
+                    trust_boundary="auth",
+                    evidence_refs=["source:app/Events/ConversationUpdated.php:15-50"],
+                    entry_kind="job_command",
+                )
+                self.assertEqual(updated_explicit["entry_kind"], "job_command")
+                self.assertEqual(ws.list_entries(entry_kind="job_command")[0]["entry_id"], first["entry_id"])
+            finally:
+                ws.close()
+
 
 if __name__ == "__main__":
     unittest.main()

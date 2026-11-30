@@ -156,7 +156,7 @@ async def _run_discover_async(
             trust_boundary: str,
             evidence_refs: list[str] | None = None,
             status: str = "confirmed",
-            entry_kind: str = "http",
+            entry_kind: str = "",
             entity: str = "",
             auth_gate: str = "",
             parent_entry_id: str = "",

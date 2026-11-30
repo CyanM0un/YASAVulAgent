@@ -98,6 +98,21 @@ class StageAOptimizationsTests(unittest.TestCase):
             self.assertIn("jobs_commands", profile["architecture_dirs"])
             self.assertIn("overrides", profile["architecture_dirs"])
 
+    def test_scan_repo_profile_tolerates_malformed_json_shapes(self) -> None:
+        for composer_payload, pkg_payload in (
+            ("[]", '{"engines": ">=18"}'),
+            ('{"require": ["php"]}', "[]"),
+            ('{"require": {"php": ["8.1"]}}', '{"engines": {"node": ["18"]}}'),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                (repo / "composer.json").write_text(composer_payload, encoding="utf-8")
+                (repo / "package.json").write_text(pkg_payload, encoding="utf-8")
+                profile = scan_repo_profile(repo)
+                self.assertNotIn("php_constraint", profile["runtime_hints"])
+                self.assertNotIn("node_constraint", profile["runtime_hints"])
+                self.assertFalse(profile["runtime_hints"]["vendor_committed"])
+
     def test_verifier_agent_finish_blocks_when_candidates_remain(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ws = WorkspaceStore(Path(tmp) / "workspace.sqlite")

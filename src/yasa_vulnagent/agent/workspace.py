@@ -368,16 +368,16 @@ class WorkspaceStore:
         trust_boundary: str,
         evidence_refs: list[str],
         status: str = "confirmed",
-        entry_kind: str = "http",
+        entry_kind: str = "",
         entity: str = "",
         auth_gate: str = "",
         parent_entry_id: str = "",
         session_id: str = "",
     ) -> dict[str, Any]:
         entry_id = _stable_id("entry", path, str(line_start), name)
-        clean_kind = entry_kind.strip().lower() if entry_kind else "http"
-        if clean_kind not in VALID_ENTRY_KINDS:
-            clean_kind = "http"
+        raw_kind = str(entry_kind or "").strip().lower()
+        explicit_kind = raw_kind if raw_kind in VALID_ENTRY_KINDS else ""
+        insert_kind = explicit_kind or "http"
         clean_entity = str(entity or "").strip()[:80]
         clean_auth_gate = str(auth_gate or "").strip()[:240]
         clean_parent = str(parent_entry_id or "").strip()[:80]
@@ -400,7 +400,7 @@ class WorkspaceStore:
                     trust_boundary=excluded.trust_boundary,
                     evidence_json=excluded.evidence_json,
                     status=excluded.status,
-                    entry_kind=excluded.entry_kind,
+                    entry_kind=CASE WHEN ? != '' THEN ? ELSE entries.entry_kind END,
                     entity=CASE WHEN excluded.entity != '' THEN excluded.entity ELSE entries.entity END,
                     auth_gate=CASE WHEN excluded.auth_gate != '' THEN excluded.auth_gate ELSE entries.auth_gate END,
                     parent_entry_id=CASE WHEN excluded.parent_entry_id != '' THEN excluded.parent_entry_id ELSE entries.parent_entry_id END
@@ -418,20 +418,28 @@ class WorkspaceStore:
                     trust_boundary,
                     json.dumps(list(evidence_refs), ensure_ascii=False),
                     status,
-                    clean_kind,
+                    insert_kind,
                     clean_entity,
                     clean_auth_gate,
                     clean_parent,
                     session_id,
                     now,
+                    explicit_kind,
+                    explicit_kind,
                 ),
             )
+            saved_row = self._conn.execute(
+                "SELECT entry_kind, entity FROM entries WHERE entry_id = ?",
+                (entry_id,),
+            ).fetchone()
             self._conn.commit()
+        persisted_kind = str(saved_row["entry_kind"]) if saved_row else insert_kind
+        persisted_entity = str(saved_row["entity"]) if saved_row else clean_entity
         logger.info(
             "workspace entry_recorded id=%s kind=%s entity=%s path=%s:%s-%s name=%s session=%s",
             entry_id,
-            clean_kind,
-            clean_entity or "-",
+            persisted_kind,
+            persisted_entity or "-",
             path,
             line_start,
             line_end,
@@ -444,8 +452,8 @@ class WorkspaceStore:
             "line_start": line_start,
             "line_end": line_end,
             "status": status,
-            "entry_kind": clean_kind,
-            "entity": clean_entity,
+            "entry_kind": persisted_kind,
+            "entity": persisted_entity,
         }
 
     def list_entries(
