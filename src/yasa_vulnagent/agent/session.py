@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import logging
 import time
@@ -318,7 +317,7 @@ class AgentSession:
         }
 
 
-SubagentBuilder = Callable[[str, str, str, list[str]], AgentSession]
+SubagentBuilder = Callable[[str, str, str, list[str], dict[str, Any]], AgentSession]
 
 
 @dataclass
@@ -379,14 +378,7 @@ class AgentCoordinator:
         clean_name = name.strip() or session_id
         clean_role = role.strip() or "specialist"
         clean_scopes = list(scope_paths or [])
-        try:
-            n_params = len(inspect.signature(self._subagent_builder).parameters)
-        except (TypeError, ValueError):
-            n_params = 4
-        if n_params >= 5:
-            session = self._subagent_builder(session_id, clean_name, clean_role, clean_scopes, dict(meta or {}))  # type: ignore[call-arg]
-        else:
-            session = self._subagent_builder(session_id, clean_name, clean_role, clean_scopes)
+        session = self._subagent_builder(session_id, clean_name, clean_role, clean_scopes, dict(meta or {}))
         managed = _ManagedAgent(session=session)
         self._agents[session_id] = managed
         self._sync_workspace(session)

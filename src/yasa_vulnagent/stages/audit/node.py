@@ -608,6 +608,11 @@ async def _run_audit_async(
         gaps.append("no coverage or findings were recorded for non-empty audit inputs")
     if remaining_unverified:
         gaps.append(f"{len(remaining_unverified)} candidate findings remain unverified")
+    audit_gap_records = [
+        c for c in audit_coverage if str(c.get("status") or "").strip().lower() == "gap"
+    ]
+    if audit_gap_records:
+        gaps.append(f"{len(audit_gap_records)} audit coverage gaps remain")
     if usage.exceeded():
         gaps.append(f"budget exceeded: {usage.exceeded()}")
 

@@ -124,10 +124,26 @@ class Phase2AuditPushAndGuardsTests(unittest.TestCase):
                 self.assertIn("error", res2)
                 self.assertEqual(res2["missing_entry_ids"], ["entry-bbb"])
 
-                # Attempt 3: grace valve lets it finish while surfacing uncovered_entry_ids
+                # Attempt 3: grace valve lets it finish while surfacing and persisting uncovered_entry_ids as audit gap
                 res3 = tools["agent_finish"].invoke({"summary": "budget exhausted"})
                 self.assertEqual(res3["status"], "finished")
                 self.assertEqual(res3["uncovered_entry_ids"], ["entry-bbb"])
+                audit_gaps = ws.list_coverage(stage="audit", status="gap")
+                self.assertEqual([g["target"] for g in audit_gaps], ["entry-bbb"])
+
+                # A 'gap' coverage record MUST NOT satisfy the mandatory finish gate on a new specialist
+                tools_gap_check = {
+                    t.name: t
+                    for t in specialist_tools(
+                        ws,
+                        repo,
+                        session_id="audit-spec-gap",
+                        mandatory_entry_ids=["entry-aaa", "entry-bbb"],
+                    )
+                }
+                res_gap = tools_gap_check["agent_finish"].invoke({"summary": "trying to finish with gap"})
+                self.assertIn("error", res_gap)
+                self.assertEqual(res_gap["missing_entry_ids"], ["entry-bbb"])
 
                 # Clean path: both entries covered -> finishes on first try without uncovered_entry_ids
                 ws.record_coverage(stage="audit", target="entry-bbb", status="complete", summary="verified safe")

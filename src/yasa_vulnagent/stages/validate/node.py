@@ -29,7 +29,7 @@ from ...workflow.state import RunContext, RunState, compute_overall_status
 from ..common import record_stage
 from ..init.scanner import scan_repo_profile
 from .docker_env import DockerRuntime, git_head
-from .env_cache import EnvCacheStore, compute_env_fingerprint
+from .env_cache import EnvCacheStore, compute_env_fingerprint, resolve_cached_environment
 
 
 logger = logging.getLogger(__name__)
@@ -480,8 +480,15 @@ async def _prepare_environment(
     settings = context.settings
     current_commit = git_head(repository)
     existing = workspace.get_kv("environment_state")
+    clean_cache_mode = (env_cache_mode or settings.docker.env_cache_mode or "auto").strip().lower()
+    force_rebuild = (env_mode == "build") or (clean_cache_mode == "refresh")
 
-    if env_mode != "build" and isinstance(existing, dict) and existing.get("ready") and existing.get("image_tag"):
+    if (
+        not force_rebuild
+        and isinstance(existing, dict)
+        and existing.get("ready")
+        and existing.get("image_tag")
+    ):
         tag = str(existing["image_tag"])
         inspect_fn = getattr(docker, "inspect_image_id", None)
         live_image_id = inspect_fn(tag) if callable(inspect_fn) else existing.get("image_id", "mock")
@@ -502,7 +509,7 @@ async def _prepare_environment(
             workspace.set_kv("environment_state", env_state)
             return env_state, None
 
-    if env_mode == "reuse":
+    if env_mode == "reuse" and not force_rebuild:
         env_state = {"ready": False, "reason": "reuse_image_unavailable"}
         workspace.set_kv("environment_state", env_state)
         return env_state, None
@@ -513,7 +520,6 @@ async def _prepare_environment(
         workspace.set_kv("environment_state", env_state)
         return env_state, None
 
-    clean_cache_mode = (env_cache_mode or settings.docker.env_cache_mode or "auto").strip().lower()
     cache_dir_raw = str(settings.docker.env_cache_dir or "").strip()
     cache_store = EnvCacheStore(Path(cache_dir_raw)) if (clean_cache_mode != "off" and cache_dir_raw) else None
     fingerprint = (
@@ -528,170 +534,30 @@ async def _prepare_environment(
 
     # Cross-run 2-tier cache lookup (Layer 1: hot Docker image; Layer 2: warm Dockerfile recipe)
     if (
-        env_mode != "build"
+        not force_rebuild
         and cache_store is not None
         and fingerprint is not None
         and clean_cache_mode in {"auto", "reuse"}
     ):
-        cached_entry, match_kind = cache_store.lookup(fingerprint)
-        if cached_entry is not None:
-            cached_key = str(cached_entry.get("env_key") or "")
-            cached_limits = _normalize_limitations(cached_entry.get("limitations"))
-            smoke_cmd = str(cached_entry.get("smoke_command") or "").strip() or "true"
-            cached_recipe = cache_store.load_recipe_text(cached_key)
-
-            # Layer 1: Hot Docker image with Verify-on-Load
-            cached_tag = str(cached_entry.get("image_tag") or "").strip()
-            cached_id = str(cached_entry.get("image_id") or "").strip()
-            inspect_fn = getattr(docker, "inspect_image_id", None)
-            live_id = inspect_fn(cached_tag) if (match_kind == "exact" and cached_tag and callable(inspect_fn)) else None
-            if match_kind == "exact" and cached_tag and cached_id and live_id and _image_id_matches(live_id, cached_id):
-                smoke_res = _call_run_in_container(docker, cached_tag, smoke_cmd, timeout=60, run_id=run_id)
-                if smoke_res.get("ok"):
-                    receipt = workspace.record_execution(
-                        stage="validate.env",
-                        image_tag=cached_tag,
-                        command=smoke_cmd,
-                        returncode=int(smoke_res.get("returncode", 0)),
-                        ok=True,
-                        output=str(smoke_res.get("text", "")),
-                    )
-                    cache_store.touch(cached_key)
-                    if cached_recipe:
-                        workspace.save_note(
-                            stage="validate.env",
-                            scope="environment",
-                            key="cached-runtime-recipe",
-                            content=cached_recipe,
-                            session_id="validate-env-cache",
-                        )
-                    hot_state: dict[str, Any] = {
-                        "ready": True,
-                        "cache_hit": "hot_image",
-                        "env_key": cached_key,
-                        "image_tag": cached_tag,
-                        "image_id": cached_id,
-                        "size_bytes": int(cached_entry.get("size_bytes") or 0),
-                        "size_human": str(cached_entry.get("size_human") or ""),
-                        "cleanup_command": f"docker rmi {cached_tag}",
-                        "repo_commit": current_commit,
-                        "attempts": 0,
-                        "last_build_ok": True,
-                        "smoke_ok": True,
-                        "smoke_exec_id": receipt["exec_id"],
-                        "smoke_summary": str(cached_entry.get("smoke_summary") or "Verified cached image via smoke"),
-                        "limitations": cached_limits,
-                        "superseded_images_removed": [],
-                    }
-                    workspace.set_kv("environment_state", hot_state)
-                    logger.info(
-                        "validate.env_cache hit=hot_image key=%s tag=%s quality=%s",
-                        cached_key[:12],
-                        cached_tag,
-                        cached_entry.get("quality", "full"),
-                    )
-                    return hot_state, None
-
-            # Layer 2: Warm Dockerfile recipe deterministic rebuild + Verify-on-Load
-            df_cached = cache_store.dockerfile_path(cached_key)
-            if clean_cache_mode == "auto" and df_cached.is_file():
-                df_text = df_cached.read_text(encoding="utf-8")
-                df_copy = env_dir / "Dockerfile"
-                df_copy.write_text(df_text, encoding="utf-8")
-                labels = {
-                    "yasa.run_id": run_id,
-                    "yasa.repo": repository.name,
-                    "yasa.env_cache": "true",
-                    "yasa.env_key": fingerprint["env_key"],
-                }
-                build_res = _call_build_image(
-                    docker,
-                    df_copy,
-                    repository,
-                    image_tag,
-                    timeout=settings.docker.docker_build_timeout,
-                    labels=labels,
-                )
-                if build_res.get("ok"):
-                    inspect_info_fn = getattr(docker, "inspect_image_info", None)
-                    info = inspect_info_fn(image_tag) if callable(inspect_info_fn) else {}
-                    rebuilt_id = str(
-                        build_res.get("image_id")
-                        or info.get("image_id")
-                        or (inspect_fn(image_tag) if callable(inspect_fn) else "")
-                        or ""
-                    )
-                    smoke_res = _call_run_in_container(docker, image_tag, smoke_cmd, timeout=60, run_id=run_id)
-                    if smoke_res.get("ok"):
-                        receipt = workspace.record_execution(
-                            stage="validate.env",
-                            image_tag=image_tag,
-                            command=smoke_cmd,
-                            returncode=int(smoke_res.get("returncode", 0)),
-                            ok=True,
-                            output=str(smoke_res.get("text", "")),
-                        )
-                        if cached_recipe:
-                            workspace.save_note(
-                                stage="validate.env",
-                                scope="environment",
-                                key="cached-runtime-recipe",
-                                content=cached_recipe,
-                                session_id="validate-env-cache",
-                            )
-                        warm_state: dict[str, Any] = {
-                            "ready": True,
-                            "cache_hit": "warm_recipe",
-                            "env_key": fingerprint["env_key"],
-                            "image_tag": image_tag,
-                            "image_id": rebuilt_id,
-                            "size_bytes": int(build_res.get("size_bytes") or info.get("size_bytes") or 0),
-                            "size_human": str(build_res.get("size_human") or info.get("size_human") or ""),
-                            "cleanup_command": f"docker rmi {image_tag}",
-                            "repo_commit": current_commit,
-                            "attempts": 1,
-                            "last_build_ok": True,
-                            "smoke_ok": True,
-                            "smoke_exec_id": receipt["exec_id"],
-                            "smoke_summary": str(cached_entry.get("smoke_summary") or "Rebuilt from cached recipe and verified"),
-                            "limitations": cached_limits,
-                            "superseded_images_removed": [],
-                        }
-                        cache_store.save(
-                            fingerprint,
-                            image_tag=image_tag,
-                            image_id=rebuilt_id,
-                            size_bytes=warm_state["size_bytes"],
-                            size_human=warm_state["size_human"],
-                            dockerfile_content=df_text,
-                            smoke_command=smoke_cmd,
-                            smoke_summary=warm_state["smoke_summary"],
-                            runtime_recipe=cached_recipe,
-                            limitations=cached_limits,
-                        )
-                        cache_store.prune(
-                            docker,
-                            max_images=settings.docker.env_cache_max_images,
-                            ttl_days=settings.docker.env_cache_ttl_days,
-                            protect_keys={fingerprint["env_key"]},
-                        )
-                        workspace.set_kv("environment_state", warm_state)
-                        logger.info(
-                            "validate.env_cache hit=warm_recipe key=%s source_key=%s tag=%s",
-                            fingerprint["env_key"][:12],
-                            cached_key[:12],
-                            image_tag,
-                        )
-                        return warm_state, None
-
-        if clean_cache_mode == "reuse":
-            miss_state = {
-                "ready": False,
-                "reason": "env_cache_miss",
-                "env_key": fingerprint["env_key"],
-            }
-            workspace.set_kv("environment_state", miss_state)
-            return miss_state, None
+        cached_state = resolve_cached_environment(
+            cache_store=cache_store,
+            fingerprint=fingerprint,
+            cache_mode=clean_cache_mode,
+            repository=repository,
+            run_id=run_id,
+            env_dir=env_dir,
+            image_tag=image_tag,
+            current_commit=current_commit,
+            docker=docker,
+            workspace=workspace,
+            build_timeout=settings.docker.docker_build_timeout,
+            max_images=settings.docker.env_cache_max_images,
+            ttl_days=settings.docker.env_cache_ttl_days,
+            call_build=_call_build_image,
+            call_run=_call_run_in_container,
+        )
+        if cached_state is not None:
+            return cached_state, None
 
     env_result: dict[str, Any] = {
         "ready": False,

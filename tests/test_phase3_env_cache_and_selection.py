@@ -290,6 +290,161 @@ class Phase3EnvCacheAndSelectionTests(unittest.TestCase):
             self.assertEqual(settings.docker.env_cache_max_images, 5)
             self.assertEqual(settings.docker.env_cache_ttl_days, 14)
 
+    def test_dirty_worktree_and_non_git_source_edits_never_hit_stale_hot_image(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "demo-app"
+            repo.mkdir()
+            (repo / "composer.json").write_text('{"require":{"php":">=8.1"}}', encoding="utf-8")
+            (repo / "index.php").write_text("<?php echo 'v1';\n", encoding="utf-8")
+            cache_dir = root / "env-cache"
+            store = EnvCacheStore(cache_dir)
+
+            fp_v1 = compute_env_fingerprint(repo)
+            store.save(
+                fp_v1,
+                image_tag="yasa-validate-demo:v1",
+                image_id="sha256:v1",
+                dockerfile_content="FROM php:8.1-cli\nCOPY . /app\n",
+                smoke_command="php -v",
+            )
+
+            # 1. Editing ordinary source file in non-git dir invalidates exact hot key
+            (repo / "index.php").write_text("<?php echo 'v2-changed';\n", encoding="utf-8")
+            fp_v2 = compute_env_fingerprint(repo)
+            self.assertNotEqual(fp_v1["env_key"], fp_v2["env_key"])
+            entry, kind = store.lookup(fp_v2)
+            self.assertIsNotNone(entry)
+            self.assertEqual(kind, "manifest_recipe")  # warm rebuild only, never stale hot_image
+
+            # 2. Dirty git fingerprint with identical env_key MUST NOT return 'exact' hot image
+            dirty_fp = {**fp_v1, "dirty": True, "cacheable": False}
+            dirty_entry, dirty_kind = store.lookup(dirty_fp)
+            self.assertIsNotNone(dirty_entry)
+            self.assertEqual(dirty_kind, "manifest_recipe")
+
+    def test_prune_verifies_live_image_id_and_never_deletes_shared_protected_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_dir = root / "env-cache"
+            store = EnvCacheStore(cache_dir)
+            base_fp = {
+                "repo_slug": "demo",
+                "repo_commit": "a" * 40,
+                "dirty": False,
+                "has_manifests": True,
+                "manifest_lock_hash": "m1",
+                "build_args_hash": "b1",
+                "arch": "x86_64",
+                "cacheable": True,
+            }
+            store.save(
+                {**base_fp, "env_key": "old-key"},
+                image_tag="same:latest",
+                image_id="sha256:old111",
+                dockerfile_content="FROM alpine:3.19\n",
+                smoke_command="true",
+            )
+            store.save(
+                {**base_fp, "env_key": "new-key"},
+                image_tag="same:latest",
+                image_id="sha256:new222",
+                dockerfile_content="FROM alpine:3.19\n",
+                smoke_command="true",
+            )
+            idx = json.loads(store.index_file.read_text(encoding="utf-8"))
+            idx["entries"]["old-key"]["last_used_at"] = "2020-01-01T00:00:00+00:00"
+            store.index_file.write_text(json.dumps(idx), encoding="utf-8")
+
+            docker = _CacheDocker(live_images={"same:latest": "sha256:new222"})
+            pruned = store.prune(docker, max_images=1, ttl_days=30, protect_keys={"new-key"})
+            self.assertEqual(len(pruned["removed"]), 1)
+            # Must NOT delete the live tag pointing to the protected new image
+            self.assertNotIn("same:latest", docker.removed)
+            self.assertIn("sha256:old111", docker.removed)
+            self.assertEqual(docker.live_images.get("same:latest"), "sha256:new222")
+
+    def test_env_cache_refresh_bypasses_existing_workspace_ready_environment(self) -> None:
+        from langchain_core.messages import AIMessage
+
+        class _BuildOnceModel:
+            model_name = "deepseek-flash"
+
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def bind_tools(self, tools: list[Any]) -> "_BuildOnceModel":
+                return self
+
+            def invoke(self, messages: list[Any]) -> AIMessage:
+                self.calls += 1
+                if self.calls == 1:
+                    return AIMessage(
+                        content="building refreshed image",
+                        tool_calls=[{
+                            "id": "b1",
+                            "name": "build_docker_image",
+                            "args": {"dockerfile_content": "FROM alpine:3.19\n"},
+                        }],
+                    )
+                if self.calls == 2:
+                    return AIMessage(
+                        content="smoke test",
+                        tool_calls=[{"id": "s1", "name": "run_in_container", "args": {"command": "true"}}],
+                    )
+                return AIMessage(
+                    content="ready",
+                    tool_calls=[{"id": "r1", "name": "record_environment_ready", "args": {"smoke_summary": "refreshed"}}],
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "demo-refresh"
+            repo.mkdir()
+            (repo / "composer.json").write_text('{"require":{"php":">=8.1"}}', encoding="utf-8")
+            ws = WorkspaceStore(root / "ws.sqlite")
+            try:
+                ws.set_kv(
+                    "environment_state",
+                    {
+                        "ready": True,
+                        "image_tag": "old-run:latest",
+                        "image_id": "sha256:old-existing",
+                        "repo_commit": "",
+                        "smoke_summary": "old",
+                    },
+                )
+                docker = _CacheDocker(live_images={"old-run:latest": "sha256:old-existing"})
+                settings = Settings(
+                    docker=DockerSettings(env_cache_mode="auto", env_cache_dir=str(root / "cache"))
+                )
+                model = _BuildOnceModel()
+                ctx = RunContext(settings=settings, model=model, docker=docker)
+                env_state, snap = asyncio.run(
+                    _prepare_environment(
+                        repository=repo,
+                        run_id="run-refresh",
+                        artifact_dir=root / "art",
+                        env_mode="auto",
+                        env_cache_mode="refresh",
+                        context=ctx,
+                        workspace=ws,
+                        usage=UsageRecorder(),
+                        docker=docker,
+                        model=model,
+                        deadline=1e12,
+                        read_cache=ReadCache(),
+                        tool_store=ToolResultStore(root / "tr"),
+                        semaphore=asyncio.Semaphore(2),
+                    )
+                )
+                self.assertTrue(env_state["ready"])
+                self.assertIsNotNone(snap)
+                self.assertEqual(len(docker.build_calls), 1)
+                self.assertNotEqual(env_state["image_tag"], "old-run:latest")
+            finally:
+                ws.close()
+
 
 if __name__ == "__main__":
     unittest.main()

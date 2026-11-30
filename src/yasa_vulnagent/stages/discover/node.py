@@ -257,7 +257,13 @@ async def _run_discover_async(
         mcp_session = getattr(mcp, "session", mcp)
         yasa_tools = YasaToolbox(mcp_session, repository).langchain_tools()
 
-        def build_worker(session_id: str, name: str, role: str, scope_paths: list[str]) -> AgentSession:
+        def build_worker(
+            session_id: str,
+            name: str,
+            role: str,
+            scope_paths: list[str],
+            meta: dict[str, Any] | None = None,
+        ) -> AgentSession:
             worker_tools = [
                 *FsToolbox(repository, scope_paths=scope_paths, cache=read_cache).langchain_tools(),
                 *yasa_tools,

@@ -132,7 +132,13 @@ class TestAgentSessionAndCoordinator(unittest.TestCase):
         )
         coord = AgentCoordinator(stage="audit", deadline=None, max_subagents=2)
 
-        def builder(sid: str, name: str, role: str, scope: list[str]) -> AgentSession:
+        def builder(
+            sid: str,
+            name: str,
+            role: str,
+            scope: list[str],
+            meta: dict[str, Any] | None = None,
+        ) -> AgentSession:
             return AgentSession(
                 session_id=sid,
                 name=name,

@@ -72,6 +72,7 @@ def catalog_tools() -> list[StructuredTool]:
 
 
 _THIRD_PARTY_PATH_PREFIXES = ("vendor/", "node_modules/", "third_party/", "external/")
+_TERMINAL_AUDIT_COVERAGE_STATUSES = frozenset({"complete", "reviewed", "audited_safe"})
 
 
 def specialist_tools(
@@ -269,6 +270,7 @@ def specialist_tools(
                 audited_targets = {
                     str(c.get("target") or "").strip()
                     for c in workspace.list_coverage(stage="audit")
+                    if str(c.get("status") or "").strip().lower() in _TERMINAL_AUDIT_COVERAGE_STATUSES
                 }
                 finding_entries = {
                     str(f.get("entry_id") or "").strip()
@@ -289,6 +291,14 @@ def specialist_tools(
                         "remaining_count": len(missing),
                     }
                 if missing:
+                    for eid in missing:
+                        workspace.record_coverage(
+                            stage="audit",
+                            target=eid,
+                            status="gap",
+                            summary="assigned high-priority entry not audited before specialist finish",
+                            session_id=session_id,
+                        )
                     return {
                         "status": "finished",
                         "summary": summary.strip(),
