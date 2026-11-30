@@ -150,10 +150,29 @@ class UsageRecorder:
             exceeded = self._exceeded_locked()
         return _summarize(records, limits=limits, exceeded=exceeded)
 
-    def write(self, path: Path, stage_prefix: str | None = None) -> None:
+    def write(
+        self,
+        path: Path,
+        stage_prefix: str | None = None,
+        *,
+        merge_existing: bool = False,
+    ) -> None:
         from .artifacts import atomic_write_json
 
         payload = self.snapshot(stage_prefix=stage_prefix)
+        if merge_existing and path.is_file():
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                existing = None
+            if isinstance(existing, dict) and isinstance(existing.get("records"), list):
+                prior_records = [r for r in existing["records"] if isinstance(r, dict)]
+                combined = prior_records + list(payload.get("records") or [])
+                payload = _summarize(
+                    combined,
+                    limits=payload.get("limits"),
+                    exceeded=str(payload.get("exceeded") or ""),
+                )
         atomic_write_json(path, payload)
 
     def _limits(self) -> dict[str, Any]:
@@ -336,6 +355,83 @@ def _summarize(
         "by_session": by_session,
         "records": records,
     }
+
+
+def aggregate_stage_usage(
+    stages_dir: Path,
+    *,
+    stage_names: tuple[str, ...] = ("init", "discover", "audit", "validate", "report"),
+) -> dict[str, Any] | None:
+    """Aggregate cumulative usage across all persisted stages/*/usage.json files."""
+    if not stages_dir.is_dir():
+        return None
+    all_records: list[dict[str, Any]] = []
+    fallback_totals = _empty_totals()
+    found_any = False
+    used_fallback = False
+
+    for stage_name in stage_names:
+        ufile = stages_dir / stage_name / "usage.json"
+        if not ufile.is_file():
+            continue
+        try:
+            data = json.loads(ufile.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        found_any = True
+        recs = data.get("records")
+        if isinstance(recs, list) and recs:
+            all_records.extend(r for r in recs if isinstance(r, dict))
+        elif isinstance(data.get("totals"), dict):
+            used_fallback = True
+            t = data["totals"]
+            for key in (
+                "calls",
+                "prompt_tokens",
+                "cached_prompt_tokens",
+                "uncached_prompt_tokens",
+                "completion_tokens",
+                "reasoning_tokens",
+                "total_tokens",
+                "estimated_prompt_tokens",
+                "attempts",
+                "retries",
+                "compactions",
+                "tool_calls",
+            ):
+                fallback_totals[key] = int(fallback_totals[key]) + int(t.get(key, 0) or 0)
+            fallback_totals["cost"] = round(
+                float(fallback_totals["cost"]) + float(t.get("cost") or 0.0), 6
+            )
+
+    if not found_any:
+        return None
+    summary = _summarize(all_records)
+    if used_fallback:
+        totals = summary["totals"]
+        for key in (
+            "calls",
+            "prompt_tokens",
+            "cached_prompt_tokens",
+            "uncached_prompt_tokens",
+            "completion_tokens",
+            "reasoning_tokens",
+            "total_tokens",
+            "estimated_prompt_tokens",
+            "attempts",
+            "retries",
+            "compactions",
+            "tool_calls",
+        ):
+            totals[key] = int(totals[key]) + int(fallback_totals[key])
+        totals["cost"] = round(float(totals["cost"]) + float(fallback_totals["cost"]), 6)
+        p = int(totals["prompt_tokens"])
+        totals["cache_hit_ratio"] = (
+            round(int(totals["cached_prompt_tokens"]) / p, 4) if p > 0 else 0.0
+        )
+    return summary
 
 
 def _match_price(prices: dict[str, dict[str, Any]], model: str) -> dict[str, Any] | None:

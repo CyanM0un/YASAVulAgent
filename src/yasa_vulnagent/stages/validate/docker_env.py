@@ -280,6 +280,7 @@ class DockerRuntime:
         cmd = [
             "run",
             "--rm",
+            "--init",
             "--name",
             container_name,
             "--label",

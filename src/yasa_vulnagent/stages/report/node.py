@@ -23,7 +23,7 @@ from ...agent.usage import UsageRecorder
 from ...agent.workspace import WorkspaceStore
 from ...config import load_settings
 from ...observability import start_run_logging, trace_node
-from ...storage import load_state, mark_failed, save_state, utc_now
+from ...storage import finalize_run_state, load_state, mark_failed, save_state, utc_now
 from ...workflow.state import RunContext, RunState, compute_overall_status
 from ..common import record_stage
 from . import cvss as cvss_calc
@@ -142,7 +142,7 @@ def run_stage(
                 report_file,
                 {"status": status, "stop_reason": "invalid_finding_ids", "missing_ids": missing_ids, "items": []},
             )
-            usage.write(artifact_dir / "usage.json", stage_prefix="report")
+            usage.write(artifact_dir / "usage.json", stage_prefix="report", merge_existing=True)
             upd = record_stage(
                 "report",
                 working_state,
@@ -164,7 +164,7 @@ def run_stage(
             )
             report_file = artifact_dir / "report.json"
             atomic_write_json(report_file, {"status": status, "stop_reason": reason, "items": []})
-            usage.write(artifact_dir / "usage.json", stage_prefix="report")
+            usage.write(artifact_dir / "usage.json", stage_prefix="report", merge_existing=True)
             upd = record_stage(
                 "report",
                 working_state,
@@ -263,7 +263,7 @@ def run_stage(
                 "usage": usage.snapshot("report")["totals"],
             },
         )
-        usage.write(artifact_dir / "usage.json", stage_prefix="report")
+        usage.write(artifact_dir / "usage.json", stage_prefix="report", merge_existing=True)
 
         approved_cnt = sum(1 for i in exported_items if i["approved"])
         message = f"report {status}: {approved_cnt}/{len(exported_items)} advisories approved"
@@ -553,12 +553,7 @@ def run_report(
             state,
             runtime=Runtime(context=RunContext(settings=settings, progress=session.progress, usage=usage)),
         )
-        merged: RunState = {**state, **update}
-        merged["status"] = _overall_status(merged)
-        merged["finished_at"] = utc_now()
-        merged["usage"] = usage.snapshot()["totals"]
-        save_state(merged)
-        return merged
+        return finalize_run_state(state, update, usage=usage)
     except Exception as error:
         mark_failed(state, error)
         raise

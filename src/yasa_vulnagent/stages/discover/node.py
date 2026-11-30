@@ -90,7 +90,7 @@ def run_stage(
         coverage = workspace.list_coverage(stage="discover")
         entries_file = artifact_dir / "entries.json"
         atomic_write_json(entries_file, {"entries": entries, "coverage": coverage, "summary": summary})
-        usage.write(artifact_dir / "usage.json", stage_prefix="discover")
+        usage.write(artifact_dir / "usage.json", stage_prefix="discover", merge_existing=True)
 
         details = {
             "entries_file": str(entries_file),

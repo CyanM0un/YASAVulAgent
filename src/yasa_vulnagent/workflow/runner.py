@@ -12,7 +12,7 @@ from ..stages.audit.node import run_stage as audit_stage
 from ..stages.discover.node import run_stage as discover_stage
 from ..stages.report.node import run_report
 from ..stages.validate.node import run_cleanup, run_environment, run_validate
-from ..storage import create_run, load_state, mark_failed, save_state, utc_now
+from ..storage import create_run, finalize_run_state, load_state, mark_failed, save_state, utc_now
 from .graph import build_graph
 from .state import RunContext, RunState, compute_overall_status
 
@@ -26,13 +26,7 @@ def _persist_standalone(
     update: dict[str, object],
     usage: UsageRecorder | None = None,
 ) -> RunState:
-    merged: RunState = {**state, **update}
-    merged["status"] = _overall_status(merged)
-    merged["finished_at"] = utc_now()
-    if usage is not None:
-        merged["usage"] = usage.snapshot()["totals"]
-    save_state(merged)
-    return merged
+    return finalize_run_state(state, update, usage=usage)
 
 
 def run(
@@ -40,6 +34,7 @@ def run(
     output_dir: Path | None = None,
     audit_mode: str | None = None,
     *,
+    env_cache: str | None = None,
     context_override: RunContext | None = None,
     dashboard: bool = True,
 ) -> RunState:
@@ -47,6 +42,9 @@ def run(
         raise ValueError(f"audit mode must be one of {', '.join(AUDIT_MODES)}")
     settings = context_override.settings if context_override is not None else load_settings()
     state = create_run(repository, output_dir, settings, audit_mode)
+    if env_cache:
+        state["validation_env_cache_mode"] = env_cache
+        save_state(state)
     run_file = Path(state["run_file"])
     use_dashboard = should_enable_dashboard(dashboard)
     session = start_run_logging(run_file, console_output=not use_dashboard)

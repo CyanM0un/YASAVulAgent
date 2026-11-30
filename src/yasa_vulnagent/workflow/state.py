@@ -41,8 +41,10 @@ class RunState(TypedDict, total=False):
     environment: dict[str, Any]
     validation: dict[str, Any]
     validation_environment_mode: str
+    validation_env_cache_mode: str
     validation_finding_ids: list[str]
     validation_rerun: bool
+    validation_unvalidated_only: bool
     report: dict[str, Any]
     report_finding_ids: list[str]
     report_rerun: bool

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Sequence
 
 from . import __version__
-from .config import AUDIT_MODES
+from .config import AUDIT_MODES, ENV_CACHE_MODES
 from .workflow.runner import (
     run,
     run_audit,
@@ -37,6 +37,11 @@ def _parser() -> argparse.ArgumentParser:
         help="Audit input route; defaults to AUDIT_MODE.",
     )
     run_parser.add_argument(
+        "--env-cache",
+        choices=ENV_CACHE_MODES,
+        help="Cross-run validation environment cache policy (auto, reuse, refresh, off).",
+    )
+    run_parser.add_argument(
         "--no-dashboard",
         action="store_true",
         help="Disable the live Rich terminal dashboard and stream plain logs.",
@@ -63,6 +68,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Ignore a ready environment and build a new image.",
     )
+    environment_parser.add_argument(
+        "--env-cache",
+        choices=ENV_CACHE_MODES,
+        help="Cross-run validation environment cache policy (auto, reuse, refresh, off).",
+    )
     validate_parser = commands.add_parser(
         "validate", help="Run runtime validation from an existing run record."
     )
@@ -80,9 +90,19 @@ def _parser() -> argparse.ArgumentParser:
         help="Environment handling; defaults to auto.",
     )
     validate_parser.add_argument(
+        "--env-cache",
+        choices=ENV_CACHE_MODES,
+        help="Cross-run validation environment cache policy (auto, reuse, refresh, off).",
+    )
+    validate_parser.add_argument(
         "--rerun",
         action="store_true",
         help="Discard previous validation findings before running.",
+    )
+    validate_parser.add_argument(
+        "--unvalidated-only",
+        action="store_true",
+        help="Select only findings that have not yet reached confirmed/rejected validation status.",
     )
     report_parser = commands.add_parser(
         "report", help="Generate local report materials from an existing run record."
@@ -110,6 +130,12 @@ def _parser() -> argparse.ArgumentParser:
         dest="all_managed",
         help="Target all Docker images labeled with yasa.managed=true.",
     )
+    cleanup_target.add_argument(
+        "--env-cache",
+        action="store_true",
+        dest="env_cache",
+        help="Prune expired/LRU cross-run cached Docker images while keeping Dockerfile recipes.",
+    )
     cleanup_parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -134,6 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.repository,
                 args.output_dir,
                 args.audit_mode,
+                env_cache=args.env_cache,
                 dashboard=not bool(args.no_dashboard),
             )
         elif args.command == "discover":
@@ -141,13 +168,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "audit":
             state = run_audit(args.run_file, args.mode)
         elif args.command == "environment":
-            state = run_environment(args.run_file, rebuild=args.rebuild)
+            state = run_environment(
+                args.run_file,
+                rebuild=args.rebuild,
+                env_cache=args.env_cache,
+            )
         elif args.command == "validate":
             state = run_validate(
                 args.run_file,
                 findings=args.findings,
                 environment=args.environment,
+                env_cache=args.env_cache,
                 rerun=args.rerun,
+                unvalidated_only=bool(args.unvalidated_only),
             )
         elif args.command == "report":
             state = run_report(
@@ -159,6 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             state = run_cleanup(
                 args.run_file,
                 all_managed=bool(args.all_managed),
+                env_cache=bool(args.env_cache),
                 dry_run=bool(args.dry_run),
             )
         else:

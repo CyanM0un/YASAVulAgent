@@ -11,6 +11,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from langchain_core.tools import StructuredTool
 from langgraph.runtime import Runtime
 
 from ...agent.artifacts import ToolResultStore, atomic_write_json
@@ -41,6 +42,123 @@ logger = logging.getLogger(__name__)
 
 def _load_prompt(name: str) -> str:
     return files("yasa_vulnagent.stages.audit.prompts").joinpath(name).read_text(encoding="utf-8")
+
+
+_AUTO_MANDATORY_ENTRY_KINDS = frozenset({"dispatcher_action", "event_broadcast", "second_order_sink"})
+
+
+def _build_specialist_assignment_dossier(
+    workspace: WorkspaceStore,
+    *,
+    scope_paths: list[str] | None = None,
+    assigned_entry_ids: list[str] | None = None,
+    assigned_gaps: list[str] | None = None,
+) -> tuple[str, list[str]]:
+    """Pre-package discover entries, entity authz matrix, and gaps to push into a specialist's prompt."""
+    clean_scopes = [str(p or "").strip().lstrip("./").rstrip("/") for p in (scope_paths or []) if str(p or "").strip()]
+    explicit_ids = [str(eid).strip() for eid in (assigned_entry_ids or []) if str(eid).strip()]
+    explicit_gaps = [str(g).strip() for g in (assigned_gaps or []) if str(g).strip()]
+
+    entries: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    if explicit_ids:
+        for item in workspace.get_entries_by_ids(explicit_ids[:40]):
+            if item["entry_id"] not in seen_ids:
+                seen_ids.add(item["entry_id"])
+                entries.append(item)
+    if clean_scopes:
+        for item in workspace.list_entries(status="confirmed"):
+            eid = item["entry_id"]
+            if eid in seen_ids:
+                continue
+            epath = str(item.get("path") or "").lstrip("./")
+            if any(epath == sp or epath.startswith(sp + "/") for sp in clean_scopes):
+                seen_ids.add(eid)
+                entries.append(item)
+
+    # Mandatory entries enforced by specialist's agent_finish consumption gate:
+    # all explicitly assigned entry_ids, plus auto-matched high-risk kinds (dispatcher/event/second-order).
+    mandatory_ids: list[str] = []
+    explicit_set = set(explicit_ids)
+    for item in entries:
+        eid = item["entry_id"]
+        if eid in explicit_set or str(item.get("entry_kind") or "") in _AUTO_MANDATORY_ENTRY_KINDS:
+            mandatory_ids.append(eid)
+            if len(mandatory_ids) >= 25:
+                break
+
+    compact_entries = [
+        {
+            "entry_id": e["entry_id"],
+            "entry_kind": e.get("entry_kind", "http"),
+            "entity": e.get("entity", ""),
+            "location": f"{e['path']}:{e['line_start']}-{e['line_end']}",
+            "name": e["name"],
+            "auth_gate": str(e.get("auth_gate") or "")[:180],
+            "trust_boundary": str(e.get("trust_boundary") or "")[:200],
+            **({"parent_entry_id": e["parent_entry_id"]} if e.get("parent_entry_id") else {}),
+        }
+        for e in entries[:35]
+    ]
+
+    # Pre-render sibling authz matrix for entities covered by assigned entries
+    entities_seen: list[str] = []
+    for e in entries:
+        ent = str(e.get("entity") or "").strip()
+        if ent and ent not in entities_seen:
+            entities_seen.append(ent)
+        if len(entities_seen) >= 6:
+            break
+    authz_matrix: dict[str, list[dict[str, Any]]] = {}
+    for ent in entities_seen:
+        mat = workspace.summarize_entity_authz_matrix(entity=ent)
+        if ent in mat:
+            authz_matrix[ent] = [
+                {
+                    "entry_id": row["entry_id"],
+                    "entry_kind": row["entry_kind"],
+                    "name": row["name"],
+                    "location": row["location"],
+                    "auth_gate": str(row.get("auth_gate") or "")[:140],
+                }
+                for row in mat[ent][:20]
+            ]
+
+    # Collect matching discover gaps
+    all_gaps = workspace.list_coverage(stage="discover", status="gap")
+    matched_gaps: list[dict[str, str]] = []
+    seen_gap_targets: set[str] = set()
+    for g in all_gaps:
+        target = str(g.get("target") or "").strip()
+        if not target or target in seen_gap_targets:
+            continue
+        match_explicit = any(eg.lower() in target.lower() for eg in explicit_gaps)
+        match_scope = any(
+            sp.lower() in target.lower() or target.lower().startswith(sp.lower())
+            for sp in clean_scopes
+        )
+        if match_explicit or match_scope:
+            seen_gap_targets.add(target)
+            matched_gaps.append({"target": target, "summary": str(g.get("summary") or "")[:260]})
+    for eg in explicit_gaps:
+        if not any(eg.lower() in t.lower() for t in seen_gap_targets):
+            matched_gaps.append({"target": eg, "summary": "explicitly assigned discover gap"})
+
+    if not compact_entries and not authz_matrix and not matched_gaps:
+        return "", mandatory_ids
+
+    dossier = {
+        "assigned_entries_count": len(entries),
+        "mandatory_entry_ids": mandatory_ids,
+        "assigned_entries": compact_entries,
+        "pre_rendered_entity_authz_matrix": authz_matrix,
+        "assigned_discover_gaps": matched_gaps[:12],
+    }
+    block = (
+        "\n\n[PRE-LOADED DISCOVER DOSSIER — USE DIRECTLY BEFORE RE-READING ROUTING/CONTROLLERS]\n"
+        + json.dumps(dossier, ensure_ascii=False, separators=(",", ":"))
+    )
+    return block, mandatory_ids
 
 
 def _workspace_path(state: RunState) -> Path:
@@ -126,7 +244,7 @@ def run_stage(
             ),
             encoding="utf-8",
         )
-        usage.write(artifact_dir / "usage.json", stage_prefix="audit")
+        usage.write(artifact_dir / "usage.json", stage_prefix="audit", merge_existing=True)
 
         message = (
             f"audit {status}: {counts['total']} findings "
@@ -206,12 +324,24 @@ async def _run_audit_async(
         yasa_tools = YasaToolbox(mcp_session, repository).langchain_tools()
 
         # --- Phase A: AuditRootAgent + 3-6 Long-Lived AuditSpecialists ---
-        def build_specialist(session_id: str, name: str, role: str, scope_paths: list[str]) -> AgentSession:
+        def build_specialist(
+            session_id: str,
+            name: str,
+            role: str,
+            scope_paths: list[str],
+            meta: dict[str, Any] | None = None,
+        ) -> AgentSession:
+            mandatory_ids = list((meta or {}).get("mandatory_entry_ids") or [])
             tools = [
                 *FsToolbox(repository, scope_paths=scope_paths, cache=read_cache).langchain_tools(),
                 *yasa_tools,
                 *MemoryToolbox(workspace, stage="audit", session_id=session_id).langchain_tools(),
-                *specialist_tools(workspace, repository, session_id=session_id),
+                *specialist_tools(
+                    workspace,
+                    repository,
+                    session_id=session_id,
+                    mandatory_entry_ids=mandatory_ids or None,
+                ),
             ]
             return AgentSession(
                 session_id=session_id,
@@ -237,11 +367,51 @@ async def _run_audit_async(
 
         coordinator.set_subagent_builder(build_specialist)
 
+        async def audit_spawn_subagent(
+            name: str,
+            role: str,
+            task_prompt: str,
+            scope_paths: list[str] | None = None,
+            assigned_entry_ids: list[str] | None = None,
+            assigned_gaps: list[str] | None = None,
+        ) -> dict[str, Any]:
+            dossier_block, mandatory_ids = _build_specialist_assignment_dossier(
+                workspace,
+                scope_paths=scope_paths,
+                assigned_entry_ids=assigned_entry_ids,
+                assigned_gaps=assigned_gaps,
+            )
+            enriched_prompt = f"{task_prompt}{dossier_block}" if dossier_block else task_prompt
+            res = await coordinator.spawn(
+                name=name,
+                role=role,
+                task_prompt=enriched_prompt,
+                scope_paths=scope_paths,
+                meta={"mandatory_entry_ids": mandatory_ids},
+            )
+            if not res.get("error"):
+                res["pushed_mandatory_entries"] = len(mandatory_ids)
+            return res
+
+        coord_tools = [t for t in coordinator.root_tools() if t.name != "spawn_subagent"]
+        coord_tools.insert(
+            0,
+            StructuredTool.from_function(
+                coroutine=audit_spawn_subagent,
+                name="spawn_subagent",
+                description=(
+                    "Spawn a long-lived AuditSpecialist with optional scope_paths, assigned_entry_ids, "
+                    "and assigned_gaps. Matching discover entries, pre-rendered entity_authz_matrix, and "
+                    "discover_gaps are automatically pushed into the specialist's initial prompt."
+                ),
+            ),
+        )
+
         root_tools = [
             *FsToolbox(repository, cache=read_cache).langchain_tools(),
             *yasa_tools,
             *MemoryToolbox(workspace, stage="audit", session_id="audit-root").langchain_tools(),
-            *coordinator.root_tools(),
+            *coord_tools,
             *specialist_tools(
                 workspace,
                 repository,

@@ -4,11 +4,12 @@ import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from .agent.artifacts import atomic_write_json
+from .agent.usage import aggregate_stage_usage
 from .config import Settings
-from .workflow.state import STAGE_NAMES, RunState, StageRecord
+from .workflow.state import STAGE_NAMES, RunState, StageRecord, compute_overall_status
 
 
 def utc_now() -> str:
@@ -78,3 +79,35 @@ def mark_failed(state: RunState, error: Exception) -> RunState:
     }
     save_state(failed)
     return failed
+
+
+def finalize_run_state(
+    state: RunState,
+    update: dict[str, object] | None = None,
+    *,
+    usage: Any | None = None,
+    write_usage_file: bool = True,
+) -> RunState:
+    """Merge stage updates, clear stale failure errors, and compute cumulative run usage."""
+    merged: dict[str, Any] = {**state, **(update or {})}
+    merged.pop("error", None)
+    typed_merged = cast(RunState, merged)
+    typed_merged["status"] = compute_overall_status(typed_merged)
+    typed_merged["finished_at"] = utc_now()
+
+    stages_dir_raw = str(typed_merged.get("stages_dir") or "").strip()
+    agg = aggregate_stage_usage(Path(stages_dir_raw)) if stages_dir_raw else None
+    if agg is not None:
+        typed_merged["usage"] = agg["totals"]
+        run_file_raw = str(typed_merged.get("run_file") or "").strip()
+        if write_usage_file and run_file_raw:
+            atomic_write_json(Path(run_file_raw).parent / "usage.json", agg)
+    elif usage is not None:
+        snap = usage.snapshot()
+        typed_merged["usage"] = snap["totals"]
+        run_file_raw = str(typed_merged.get("run_file") or "").strip()
+        if write_usage_file and run_file_raw:
+            atomic_write_json(Path(run_file_raw).parent / "usage.json", snap)
+
+    save_state(typed_merged)
+    return typed_merged

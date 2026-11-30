@@ -68,6 +68,7 @@ def load_run_findings(run_dir: Path) -> tuple[list[dict[str, Any]], dict[str, An
         try:
             rows = conn.execute("SELECT * FROM findings ORDER BY finding_id").fetchall()
             for r in rows:
+                val_obj = _parse_json_col(r["validation_json"], {}) if "validation_json" in r.keys() else {}
                 findings.append({
                     "finding_id": r["finding_id"],
                     "title": r["title"],
@@ -82,6 +83,7 @@ def load_run_findings(run_dir: Path) -> tuple[list[dict[str, Any]], dict[str, An
                     "description": r["description"],
                     "status": r["status"],
                     "validation_status": r["validation_status"],
+                    "blocker_kind": str(val_obj.get("blocker_kind") or "") if isinstance(val_obj, dict) else "",
                 })
         finally:
             conn.close()
@@ -110,8 +112,13 @@ def load_run_findings(run_dir: Path) -> tuple[list[dict[str, Any]], dict[str, An
             for vf in vdata.get("findings") or []:
                 fid = vf.get("finding_id") or vf.get("id")
                 disp = vf.get("validation_status") or vf.get("disposition")
-                if fid in by_id and disp:
-                    by_id[fid]["validation_status"] = disp
+                if fid in by_id:
+                    if disp:
+                        by_id[fid]["validation_status"] = disp
+                    vpayload = vf.get("validation") if isinstance(vf.get("validation"), dict) else {}
+                    bk = str(vpayload.get("blocker_kind") or vf.get("blocker_kind") or "")
+                    if bk:
+                        by_id[fid]["blocker_kind"] = bk
 
     usage_summary: dict[str, Any] = {"tokens": 0, "cost_usd": 0.0, "stages": {}}
     stages_dir = run_dir / "stages"
@@ -266,6 +273,17 @@ def _type_compatible(finding: dict[str, Any], cve: dict[str, Any]) -> tuple[bool
     return False, False
 
 
+_ADJACENT_AUTHZ_CWES = frozenset({"CWE-284", "CWE-285", "CWE-862", "CWE-863"})
+
+
+def _adjacent_authz_match(finding: dict[str, Any], cve: dict[str, Any]) -> bool:
+    f_cwe = str(finding.get("cwe_id") or "").upper().strip()
+    if f_cwe not in _ADJACENT_AUTHZ_CWES:
+        return False
+    gt_cwes = {str(c).upper().strip() for c in cve.get("cwe_ids") or []}
+    return bool(gt_cwes & _ADJACENT_AUTHZ_CWES)
+
+
 def _score_location(
     finding: dict[str, Any],
     loc: dict[str, Any],
@@ -273,6 +291,7 @@ def _score_location(
     *,
     exact_type: bool,
     same_group: bool,
+    adjacent_authz: bool = False,
     line_tolerance: int,
 ) -> tuple[str, int, str]:
     matched_line_coords = [
@@ -295,6 +314,8 @@ def _score_location(
         return "auto_matched", 100, "file + line/symbol + exact CWE/category"
     if symbol_or_line_ok and same_group and has_primary_match:
         return "auto_matched", 85, "file + line/symbol + same vuln_group"
+    if symbol_or_line_ok and adjacent_authz and has_primary_match:
+        return "auto_matched", 85, "file + line/symbol + adjacent authz/disclosure CWE"
     if exact_type and not (has_gt_lines and has_finding_lines):
         return "auto_matched", 75, "file + exact CWE/category (no line coordinates to disambiguate)"
     if exact_type:
@@ -313,6 +334,7 @@ def score_finding_against_cve(
     """Return (match_level, score, reason) where match_level in {'auto_matched', 'needs_review', 'none'}."""
     evidences = _extract_location_evidences(finding)
     exact_type, same_group = _type_compatible(finding, cve)
+    adjacent_authz = _adjacent_authz_match(finding, cve)
     best: tuple[str, int, str] = ("none", 0, "")
     for loc in cve.get("vulnerable_locations") or []:
         gt_path = loc.get("file_path", "")
@@ -327,6 +349,7 @@ def score_finding_against_cve(
             matching_evidences,
             exact_type=exact_type,
             same_group=same_group,
+            adjacent_authz=adjacent_authz,
             line_tolerance=line_tolerance,
         )
         if candidate[1] > best[1]:
@@ -491,6 +514,9 @@ def evaluate_project_findings(
             missed_cves.append(cve["cve_id"])
 
     eligible_for_validate = sum(1 for f in findings if f.get("status") in {"confirmed", "needs_validation"})
+    environment_limited_count = sum(
+        1 for f in findings if str(f.get("blocker_kind") or "") == "environment_limited"
+    )
     validate_truncated = (
         stage_mode == "validate_confirmed" and eligible_for_validate > DEFAULT_MAX_VALIDATE_FINDINGS
     )
@@ -507,6 +533,7 @@ def evaluate_project_findings(
         "duplicate_findings": duplicate_count,
         "confirmed_fp": confirmed_fp_count,
         "unreviewed_findings": unreviewed_count,
+        "environment_limited_findings": environment_limited_count,
         "metrics_triaged": _compute_prf(total_tp_for_precision, confirmed_fp_count, cve_fn),
         "metrics_strict_lower_bound": _compute_prf(total_tp_for_precision, strict_fp, cve_fn),
         "known_cve_recall": round(cve_tp / len(cves), 4) if cves else 0.0,

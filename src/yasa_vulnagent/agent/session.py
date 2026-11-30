@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import time
@@ -364,6 +365,7 @@ class AgentCoordinator:
         role: str,
         task_prompt: str,
         scope_paths: list[str] | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         if self._subagent_builder is None:
             return {"error": "subagent spawning is not enabled in this stage"}
@@ -374,7 +376,17 @@ class AgentCoordinator:
                 "existing_agents": self.list_agents(),
             }
         session_id = f"{self.stage}-{uuid.uuid4().hex[:8]}"
-        session = self._subagent_builder(session_id, name.strip() or session_id, role.strip() or "specialist", list(scope_paths or []))
+        clean_name = name.strip() or session_id
+        clean_role = role.strip() or "specialist"
+        clean_scopes = list(scope_paths or [])
+        try:
+            n_params = len(inspect.signature(self._subagent_builder).parameters)
+        except (TypeError, ValueError):
+            n_params = 4
+        if n_params >= 5:
+            session = self._subagent_builder(session_id, clean_name, clean_role, clean_scopes, dict(meta or {}))  # type: ignore[call-arg]
+        else:
+            session = self._subagent_builder(session_id, clean_name, clean_role, clean_scopes)
         managed = _ManagedAgent(session=session)
         self._agents[session_id] = managed
         self._sync_workspace(session)

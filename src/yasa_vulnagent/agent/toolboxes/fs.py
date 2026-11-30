@@ -271,7 +271,7 @@ class FsToolbox:
             char_count += added
             actual_end = idx
         rel = str(target.relative_to(self.repository))
-        return {
+        result: dict[str, Any] = {
             "path": rel,
             "start_line": s,
             "end_line": actual_end,
@@ -280,6 +280,13 @@ class FsToolbox:
             "truncated": truncated_by_chars or actual_end < requested_end,
             "text": "\n".join(rendered_lines),
         }
+        if total > 500 and (actual_end - s + 1) >= 120:
+            result["navigation_hint"] = (
+                f"Large file ({total} lines). Prefer YASA code-graph tools "
+                "(get_class_by_name, get_function, search_symbol) or narrow line ranges "
+                "instead of paging through the whole file."
+            )
+        return result
 
     def _iter_text_files(self, base: Path) -> tuple[list[Path], bool]:
         result: list[Path] = []

@@ -71,6 +71,9 @@ def catalog_tools() -> list[StructuredTool]:
     ]
 
 
+_THIRD_PARTY_PATH_PREFIXES = ("vendor/", "node_modules/", "third_party/", "external/")
+
+
 def specialist_tools(
     workspace: WorkspaceStore,
     repository: Path,
@@ -78,6 +81,7 @@ def specialist_tools(
     session_id: str,
     include_finish_phase: bool = False,
     finished_sink: dict[str, Any] | None = None,
+    mandatory_entry_ids: list[str] | None = None,
 ) -> list[StructuredTool]:
     def list_entries(
         path_prefix: str = "",
@@ -151,7 +155,16 @@ def specialist_tools(
         entry_id: str = "",
         repro_hint: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        raw_refs = list(evidence_refs or [f"{file_path}:{line_start}-{line_end}"])
+        clean_file = file_path.strip().lstrip("./").replace("\\", "/")
+        if any(clean_file.lower().startswith(prefix) for prefix in _THIRD_PARTY_PATH_PREFIXES):
+            return {
+                "error": (
+                    f"primary file_path {clean_file!r} is inside a third-party dependency directory; "
+                    "attribute the finding to the first-party caller, configuration, or overrides/ file "
+                    "(you may still cite vendor paths in evidence_refs)"
+                )
+            }
+        raw_refs = list(evidence_refs or [f"{clean_file}:{line_start}-{line_end}"])
         valid_refs, errors = normalize_evidence_refs(repository, raw_refs)
         if not valid_refs:
             return {"error": f"invalid evidence_refs: {'; '.join(errors)}"}
@@ -163,7 +176,7 @@ def specialist_tools(
             cwe_id=cwe_id.strip(),
             category=category.strip(),
             severity=sev,
-            file_path=file_path.strip().lstrip("./"),
+            file_path=clean_file,
             line_start=max(1, int(line_start)),
             line_end=max(1, int(line_end)),
             source_sink=[str(s)[:300] for s in (source_sink or [])[:12]],
@@ -248,14 +261,46 @@ def specialist_tools(
             )
         )
     else:
+        required_entries = [str(eid).strip() for eid in (mandatory_entry_ids or []) if str(eid).strip()]
+        finish_nudges = [0]
+
         def agent_finish(summary: str) -> dict[str, Any]:
+            if required_entries:
+                audited_targets = {
+                    str(c.get("target") or "").strip()
+                    for c in workspace.list_coverage(stage="audit")
+                }
+                finding_entries = {
+                    str(f.get("entry_id") or "").strip()
+                    for f in workspace.list_findings()
+                    if f.get("entry_id")
+                }
+                covered = audited_targets | finding_entries
+                missing = [eid for eid in required_entries if eid not in covered]
+                if missing and finish_nudges[0] < 2:
+                    finish_nudges[0] += 1
+                    return {
+                        "error": (
+                            "cannot finish yet: assigned high-priority discover entries have not been "
+                            "audited; inspect each and either call record_finding(entry_id=...) or "
+                            "record_coverage(target=<entry_id>, status='complete', summary='<verified line-level verdict>')"
+                        ),
+                        "missing_entry_ids": missing[:15],
+                        "remaining_count": len(missing),
+                    }
+                if missing:
+                    return {
+                        "status": "finished",
+                        "summary": summary.strip(),
+                        "uncovered_entry_ids": missing[:20],
+                    }
             return {"status": "finished", "summary": summary.strip()}
 
         tools.append(
             StructuredTool.from_function(
                 func=agent_finish,
                 name="agent_finish",
-                description="Finish this specialist's current audit assignment.",
+                description="Finish this specialist's current audit assignment after covering assigned high-priority entries.",
             )
         )
     return tools

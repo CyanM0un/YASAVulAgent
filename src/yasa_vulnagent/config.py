@@ -46,6 +46,13 @@ DEFAULT_VALIDATE_ENV_MAX_ROUNDS = 32
 DEFAULT_VALIDATE_ENV_MAX_MODEL_CALLS = 48
 DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS = 4
 DEFAULT_VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS = 8
+DEFAULT_VALIDATE_VERIFIER_BATCH_SIZE = 3
+DEFAULT_VALIDATE_MAX_FINDINGS = 10
+ENV_CACHE_MODES = ("auto", "reuse", "refresh", "off")
+DEFAULT_VALIDATE_ENV_CACHE_MODE = "auto"
+DEFAULT_VALIDATE_ENV_CACHE_DIR = "~/.cache/yasa-vulnagent/env-cache"
+DEFAULT_VALIDATE_ENV_CACHE_MAX_IMAGES = 10
+DEFAULT_VALIDATE_ENV_CACHE_TTL_DAYS = 30
 DOCKER_CLEANUP_MODES = ("keep", "on_complete", "always")
 DEFAULT_DOCKER_CLEANUP = "keep"
 DEFAULT_REPORT_LANGUAGE = "en"
@@ -106,6 +113,12 @@ class DockerSettings:
     env_max_model_calls: int = DEFAULT_VALIDATE_ENV_MAX_MODEL_CALLS
     env_max_build_attempts: int = DEFAULT_VALIDATE_ENV_MAX_BUILD_ATTEMPTS
     env_smoke_continuation_rounds: int = DEFAULT_VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS
+    verifier_batch_size: int = DEFAULT_VALIDATE_VERIFIER_BATCH_SIZE
+    max_validate_findings: int = DEFAULT_VALIDATE_MAX_FINDINGS
+    env_cache_mode: str = DEFAULT_VALIDATE_ENV_CACHE_MODE
+    env_cache_dir: str = DEFAULT_VALIDATE_ENV_CACHE_DIR
+    env_cache_max_images: int = DEFAULT_VALIDATE_ENV_CACHE_MAX_IMAGES
+    env_cache_ttl_days: int = DEFAULT_VALIDATE_ENV_CACHE_TTL_DAYS
 
     @property
     def build_args_dict(self) -> dict[str, str]:
@@ -413,6 +426,33 @@ def load_settings(
                 merged,
                 "VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS",
                 DEFAULT_VALIDATE_ENV_SMOKE_CONTINUATION_ROUNDS,
+            ),
+            verifier_batch_size=_positive_int(
+                merged,
+                "VALIDATE_VERIFIER_BATCH_SIZE",
+                DEFAULT_VALIDATE_VERIFIER_BATCH_SIZE,
+            ),
+            max_validate_findings=_positive_int(
+                merged,
+                "VALIDATE_MAX_FINDINGS",
+                DEFAULT_VALIDATE_MAX_FINDINGS,
+            ),
+            env_cache_mode=_validated_choice(
+                merged,
+                "VALIDATE_ENV_CACHE_MODE",
+                ENV_CACHE_MODES,
+                DEFAULT_VALIDATE_ENV_CACHE_MODE,
+            ),
+            env_cache_dir=get("VALIDATE_ENV_CACHE_DIR", DEFAULT_VALIDATE_ENV_CACHE_DIR),
+            env_cache_max_images=_non_negative_int(
+                merged,
+                "VALIDATE_ENV_CACHE_MAX_IMAGES",
+                DEFAULT_VALIDATE_ENV_CACHE_MAX_IMAGES,
+            ),
+            env_cache_ttl_days=_non_negative_int(
+                merged,
+                "VALIDATE_ENV_CACHE_TTL_DAYS",
+                DEFAULT_VALIDATE_ENV_CACHE_TTL_DAYS,
             ),
         ),
         report_language=get("REPORT_LANGUAGE", DEFAULT_REPORT_LANGUAGE),
