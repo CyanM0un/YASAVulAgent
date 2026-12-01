@@ -63,6 +63,96 @@ class TestContextManager(unittest.TestCase):
         self.assertIn("<conversation-checkpoint>", joined)
         self.assertIn("Read f0.py..f5.py", joined)
 
+    def test_compaction_pins_task_preserves_prior_checkpoint_and_evicts_read_file_honestly(self) -> None:
+        import json
+
+        counter = TokenCounter()
+        ctx = ContextManager(
+            counter,
+            max_tokens=10_000,
+            trigger=0.80,
+            target_ratio=0.40,
+            min_savings_ratio=0.10,
+        )
+        initial_task = "Initial audit brief: verify conversation_merge and load_customer_info."
+        msgs: list = [SystemMessage(content="You are an audit specialist."), HumanMessage(content=initial_task)]
+        big_code = "\n".join(f"{ln}: $x = line_{ln}();" for ln in range(1, 160))
+        for i in range(5):
+            cid = f"rf_{i}"
+            msgs.append(
+                AIMessage(
+                    content="",
+                    tool_calls=[{"id": cid, "name": "read_file", "args": {"path": f"app/C{i}.php", "start_line": 1, "end_line": 150}}],
+                )
+            )
+            payload = json.dumps(
+                {
+                    "path": f"app/C{i}.php",
+                    "start_line": 1,
+                    "end_line": 150,
+                    "total_lines": 1000,
+                    "text": big_code,
+                }
+            )
+            msgs.append(ToolMessage(content=payload, tool_call_id=cid))
+
+        captured_1: list[str] = []
+
+        async def summarizer_1(serialized: str) -> str:
+            captured_1.append(serialized)
+            # Return a long (>2000 char) checkpoint with a distinctive marker near the tail.
+            padding = "\n".join(f"- Verified item {k}: app/M{k}.php:{k*10}-{k*10+5}" for k in range(80))
+            return f"## Checkpoint 1\n{padding}\nTAIL_MARKER_PRESERVED_IN_COMPACTION_2"
+
+        compacted_1 = asyncio.run(
+            ctx.compact_async(msgs, summarizer=summarizer_1, hint="- Recorded findings (1): finding-1")
+        )
+        assert_valid_pairing(compacted_1)
+        # Initial task HumanMessage stays pinned in head
+        self.assertEqual(compacted_1[1].content, initial_task)
+        # Raw read_file blob was serialized as an explicit eviction receipt, not a 10-line code snippet
+        self.assertIn("[Evicted read_file] path=app/C0.php lines=1-150/1000", captured_1[0])
+        self.assertNotIn("line_10();", captured_1[0])
+        # Active Notes hint injected
+        self.assertIn("Recorded findings (1): finding-1", str(compacted_1[2].content))
+
+        # Grow conversation again to trigger a 2nd compaction and verify prior checkpoint tail is NOT truncated at 1200 chars
+        for i in range(5, 10):
+            cid = f"rf_{i}"
+            compacted_1.append(
+                AIMessage(
+                    content="",
+                    tool_calls=[{"id": cid, "name": "read_file", "args": {"path": f"app/C{i}.php", "start_line": 1, "end_line": 150}}],
+                )
+            )
+            payload = json.dumps(
+                {
+                    "path": f"app/C{i}.php",
+                    "start_line": 1,
+                    "end_line": 150,
+                    "total_lines": 1000,
+                    "text": big_code,
+                }
+            )
+            compacted_1.append(ToolMessage(content=payload, tool_call_id=cid))
+
+        captured_2: list[str] = []
+
+        async def summarizer_2(serialized: str) -> str:
+            captured_2.append(serialized)
+            return "## Checkpoint 2\nMerged prior + new.\n\n## Active Notes\n- stale note"
+
+        compacted_2 = asyncio.run(
+            ctx.compact_async(compacted_1, summarizer=summarizer_2, hint="- Recorded findings (2): finding-1; finding-2")
+        )
+        assert_valid_pairing(compacted_2)
+        self.assertEqual(compacted_2[1].content, initial_task)
+        self.assertIn("TAIL_MARKER_PRESERVED_IN_COMPACTION_2", captured_2[0])
+        # Stale Active Notes replaced cleanly by fresh hint
+        ckpt2_text = str(compacted_2[2].content)
+        self.assertNotIn("stale note", ckpt2_text)
+        self.assertIn("Recorded findings (2): finding-1; finding-2", ckpt2_text)
+
 
 class TestUsageRecorder(unittest.TestCase):
     def test_cache_hit_reasoning_session_and_cost_budget(self) -> None:

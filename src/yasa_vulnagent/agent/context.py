@@ -65,7 +65,8 @@ class ContextManager:
             growth = used - self._last_compacted_tokens
             if growth < int(self.max_tokens * self.min_savings_ratio):
                 return False
-        return len(_history_units(messages)) >= 2
+        _, units = self._split_head_and_units(messages)
+        return len(units) >= 2
 
     def fit_hard_ceiling(self, messages: list[Any]) -> list[Any]:
         """Last-resort guard when even a 2-message or post-compaction payload exceeds hard ceiling."""
@@ -105,7 +106,7 @@ class ContextManager:
         hint: str | None = None,
     ) -> list[Any]:
         """Compact history, optionally using an LLM checkpoint summarizer."""
-        head, units = _split_head_and_units(messages)
+        head, units = self._split_head_and_units(messages)
         if len(units) < 2:
             return messages
         drop_units, _keep_units = self._partition_units(head, units)
@@ -133,7 +134,7 @@ class ContextManager:
         from langchain_core.messages import HumanMessage, ToolMessage
         from .artifacts import truncate_text
 
-        head, units = _split_head_and_units(messages)
+        head, units = self._split_head_and_units(messages)
         if not units:
             return messages
 
@@ -144,7 +145,11 @@ class ContextManager:
         self.last_compaction_mode = "llm" if summary_text else "deterministic"
         checkpoint_body = summary_text or _deterministic_checkpoint(drop_units)
         if hint and hint.strip():
-            checkpoint_body = f"{checkpoint_body}\n\n## Active Notes\n{hint.strip()}"
+            # Replace any stale Active Notes section so live workspace state stays authoritative.
+            marker = "\n\n## Active Notes\n"
+            if marker in checkpoint_body:
+                checkpoint_body = checkpoint_body.split(marker, 1)[0].rstrip()
+            checkpoint_body = f"{checkpoint_body}{marker}{hint.strip()}"
         checkpoint_msg = HumanMessage(
             content=f"{_CHECKPOINT_PREFIX}{checkpoint_body[:24_000]}{_CHECKPOINT_SUFFIX}"
         )
@@ -171,6 +176,26 @@ class ContextManager:
         assert_valid_pairing(compacted)
         self._last_compacted_tokens = self.counter.count_messages(compacted)
         return compacted
+
+    def _split_head_and_units(self, messages: list[Any]) -> tuple[list[Any], list[list[Any]]]:
+        """Keep SystemMessage and (when bounded) the initial task HumanMessage pinned in head."""
+        if not messages:
+            return [], []
+        head: list[Any] = []
+        idx = 0
+        if _is_system(messages[0]):
+            head.append(messages[0])
+            idx = 1
+        if (
+            idx < len(messages)
+            and _is_human(messages[idx])
+            and _CHECKPOINT_PREFIX not in _text(messages[idx])
+        ):
+            pin_budget = max(2_000, int(self.target_tokens() * 0.5))
+            if self.counter.count_messages([messages[idx]]) <= pin_budget:
+                head.append(messages[idx])
+                idx += 1
+        return head, _group_units(messages[idx:])
 
     def _partition_units(
         self, head: list[Any], units: list[list[Any]]
@@ -308,6 +333,7 @@ def _deterministic_checkpoint(units: list[list[Any]]) -> str:
 
 
 def _serialize_units_for_summary(units: list[list[Any]], *, max_chars: int) -> str:
+    prior_checkpoints: list[str] = []
     parts: list[str] = []
     for unit in units:
         for msg in unit:
@@ -316,18 +342,53 @@ def _serialize_units_for_summary(units: list[list[Any]], *, max_chars: int) -> s
             calls = getattr(msg, "tool_calls", None) or []
             if calls:
                 call_desc = ", ".join(
-                    f"{c.get('name')}({_short(json.dumps(c.get('args', {}), ensure_ascii=False), 160)})"
+                    f"{c.get('name')}({_short(json.dumps(c.get('args', {}), ensure_ascii=False), 200)})"
                     for c in calls
                 )
-                parts.append(f"[{role}] {text[:400]} | tools: {call_desc}")
+                parts.append(f"[{role}] {text[:600]} | tools: {call_desc}")
             elif _is_tool_message(msg):
-                parts.append(f"[ToolResult] {_short(text, 800)}")
+                parts.append(_format_tool_for_summary(msg))
+            elif _is_human(msg) and _CHECKPOINT_PREFIX in text:
+                inner = text.replace(_CHECKPOINT_PREFIX, "").replace(_CHECKPOINT_SUFFIX, "").strip()
+                prior_checkpoints.append(_short(inner, 14_000))
             else:
-                parts.append(f"[{role}] {_short(text, 1200)}")
-    joined = "\n".join(parts)
-    if len(joined) <= max_chars:
-        return joined
-    return joined[: max_chars // 2] + "\n...[omitted]...\n" + joined[-(max_chars // 2) :]
+                parts.append(f"[{role}] {_short(text, 2_000)}")
+
+    header = ""
+    if prior_checkpoints:
+        # Preserve the latest prior checkpoint intact so successive compactions merge incrementally.
+        header = f"[PreviousCheckpoint — PRESERVE AND MERGE NEW FACTS]\n{prior_checkpoints[-1]}\n\n[NewHistorySinceCheckpoint]\n"
+
+    remaining = max(4_000, max_chars - len(header))
+    body = "\n".join(parts)
+    if len(body) > remaining:
+        half = remaining // 2
+        body = body[:half] + "\n...[omitted]...\n" + body[-half:]
+    return f"{header}{body}"
+
+
+def _format_tool_for_summary(message: Any) -> str:
+    text = _text(message)
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = None
+    if isinstance(parsed, dict):
+        # Evict raw source dumps from read_file as structured receipts instead of misleading 10-line snippets.
+        if (
+            "path" in parsed
+            and "start_line" in parsed
+            and "end_line" in parsed
+            and "text" in parsed
+            and len(str(parsed.get("text") or "")) > 1_200
+        ):
+            total = parsed.get("total_lines", "?")
+            return (
+                f"[Evicted read_file] path={parsed['path']} "
+                f"lines={parsed['start_line']}-{parsed['end_line']}/{total} "
+                "(raw source evicted; re-read narrow slice if needed)"
+            )
+    return f"[ToolResult] {_short(text, 2_000)}"
 
 
 def _tool_receipt_line(message: Any) -> str:

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from yasa_vulnagent.agent.workspace import WorkspaceStore
-from yasa_vulnagent.stages.audit.node import _summarize_entry_kinds, _summarize_fat_dispatchers
+from yasa_vulnagent.stages.audit.node import _plan_audit_batches
 from yasa_vulnagent.stages.audit.tools import specialist_tools
 
 
@@ -174,20 +174,19 @@ class StageBHandoffTests(unittest.TestCase):
                 self.assertEqual(matrix["entity_count"], 1)
                 self.assertEqual(len(matrix["entities"]["Conversation"]), 3)
 
-                # 4. Discover gaps filtering & fat dispatcher summary
+                # 4. Discover gaps and confirmed entries flow into SQLite audit batches
                 gaps = ws.list_coverage(stage="discover", status="gap")
                 self.assertEqual(len(gaps), 1)
                 self.assertEqual(gaps[0]["target"], "overrides/laravel")
 
-                all_entries = ws.list_entries(status="confirmed")
-                self.assertEqual(
-                    _summarize_entry_kinds(all_entries),
-                    {"dispatcher_action": 1, "event_broadcast": 1, "http": 1},
-                )
-                fat = _summarize_fat_dispatchers(all_entries)
-                self.assertEqual(len(fat), 1)
-                self.assertEqual(fat[0]["entry_id"], parent["entry_id"])
-                self.assertEqual(fat[0]["split_subactions"], 1)
+                batches = _plan_audit_batches(ws, audit_mode="combined", batch_size=10)
+                entry_batches = [b for b in batches if b["kind"] == "entries"]
+                gap_batches = [b for b in batches if b["kind"] == "gaps"]
+                self.assertTrue(entry_batches)
+                planned_ids = {eid for b in entry_batches for eid in b["mandatory_entry_ids"]}
+                self.assertEqual(planned_ids, {parent["entry_id"], sub2["entry_id"]})
+                self.assertEqual(len(gap_batches), 1)
+                self.assertEqual(gap_batches[0]["gaps"][0]["target"], "overrides/laravel")
 
                 # 5. record_finding persists normalized repro_hint for validate
                 saved = tools["record_finding"].invoke(

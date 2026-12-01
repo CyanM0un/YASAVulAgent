@@ -7,7 +7,6 @@ import hashlib
 import json
 import logging
 import time
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -24,21 +23,13 @@ from ...agent.workspace import WorkspaceStore
 from ...config import load_settings
 from ...observability import start_run_logging, trace_node
 from ...storage import finalize_run_state, load_state, mark_failed, save_state, utc_now
-from ...workflow.state import RunContext, RunState, compute_overall_status
-from ..common import record_stage
+from ...workflow.state import RunContext, RunState
+from ..common import load_stage_prompt, record_stage, workspace_path
 from . import cvss as cvss_calc
 from . import routes as route_scanner
 
 
 logger = logging.getLogger(__name__)
-
-
-def _load_prompt(name: str) -> str:
-    return files("yasa_vulnagent.stages.report.prompts").joinpath(name).read_text(encoding="utf-8")
-
-
-def _workspace_path(state: RunState) -> Path:
-    return Path(state["stages_dir"]).parent / "workspace.sqlite"
 
 
 def _body_sha256(text: str) -> str:
@@ -127,7 +118,7 @@ def run_stage(
         max_cost=settings.budget.max_total_cost,
     )
 
-    workspace = WorkspaceStore(_workspace_path(working_state))
+    workspace = WorkspaceStore(workspace_path(working_state))
     try:
         explicit_ids = list(working_state.get("report_finding_ids") or [])
         rerun = bool(working_state.get("report_rerun"))
@@ -384,7 +375,7 @@ async def _run_report_async(
         role="report_author",
         stage="report.draft",
         model=model,
-        system_prompt=_load_prompt("reporter.md"),
+        system_prompt=load_stage_prompt("report", "reporter.md"),
         tools=reporter_tools,
         context_tokens=settings.agent.context_tokens,
         compaction_trigger=settings.agent.compaction_trigger,
@@ -457,7 +448,7 @@ async def _run_report_async(
         role="report_reviewer",
         stage="report.review",
         model=model,
-        system_prompt=_load_prompt("reviewer.md"),
+        system_prompt=load_stage_prompt("report", "reviewer.md"),
         tools=reviewer_tools,
         context_tokens=settings.agent.context_tokens,
         compaction_trigger=settings.agent.compaction_trigger,
@@ -521,10 +512,6 @@ async def _run_report_async(
     )
     status = "complete" if approved == len(confirmed) else "partial"
     return status, snaps
-
-
-def _overall_status(state: RunState) -> str:
-    return compute_overall_status(state)
 
 
 def run_report(

@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import time
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -24,23 +23,13 @@ from ...config import load_settings
 from ...observability import trace_node
 from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
-from ..common import record_stage
+from ..common import load_stage_prompt, record_stage, workspace_path
 from .cwe.node import run as run_cwe
 from .scanner import scan_candidate_documents, scan_repo_profile, scan_security_commits
 from .yasa.node import run as run_yasa
 
 
 logger = logging.getLogger(__name__)
-
-
-def _load_prompt() -> str:
-    return files("yasa_vulnagent.stages.init.prompts").joinpath("init_agent.md").read_text(
-        encoding="utf-8"
-    )
-
-
-def _workspace_path(state: RunState) -> Path:
-    return Path(state["stages_dir"]).parent / "workspace.sqlite"
 
 
 @trace_node("workflow.init")
@@ -84,7 +73,7 @@ def run_stage(
         max_cost=settings.budget.max_total_cost,
     )
 
-    workspace = WorkspaceStore(_workspace_path(working_state))
+    workspace = WorkspaceStore(workspace_path(working_state))
     try:
         workspace.set_kv("repo_profile", repo_profile)
         overview_md, status, message, session_snap = run_coroutine(
@@ -230,7 +219,7 @@ async def _run_init_agent(
         role="init_root",
         stage="init",
         model=model,
-        system_prompt=_load_prompt(),
+        system_prompt=load_stage_prompt("init", "init_agent.md"),
         tools=stage_tools,
         context_tokens=settings.agent.context_tokens,
         compaction_trigger=settings.agent.compaction_trigger,

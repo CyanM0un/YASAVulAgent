@@ -36,11 +36,15 @@ _PARALLEL_TOOL_NAMES = frozenset(
         "get_function",
         "get_class_by_name",
         "get_import_by_file",
-        "get_callers",
+        "get_call_graph",
+        "get_reference_by_function",
+        "get_function_by_call",
         "list_notes",
         "search_memory",
         "get_coverage",
         "list_entries",
+        "get_entry_detail",
+        "get_entity_authz_matrix",
         "list_findings",
         "get_finding_detail",
         "get_category_catalog",
@@ -305,22 +309,16 @@ async def run_tool_loop_async(
         )
 
         if not calls:
-            _emit(
+            _emit_round(
                 event_sink,
-                {
-                    "event": "llm_round",
-                    "ts": time.time(),
-                    "session_id": session_id or task_id,
-                    "stage": stage,
-                    "task_id": task_id,
-                    "round": round_index,
-                    "duration_ms": round(call_elapsed * 1000, 1),
-                    "usage": usage_details,
-                    "assistant_content": text,
-                    "reasoning_content": reasoning_text,
-                    "tool_calls": [],
-                    "tool_results": [],
-                },
+                session_id=session_id or task_id,
+                stage=stage,
+                task_id=task_id,
+                round_index=round_index,
+                elapsed=call_elapsed,
+                usage_details=usage_details,
+                text=text,
+                reasoning_text=reasoning_text,
             )
             if not text.strip():
                 # Guard against reasoning models emitting thinking tokens with empty content & no tool calls.
@@ -356,19 +354,16 @@ async def run_tool_loop_async(
                     round_index,
                     consecutive_empty_responses,
                 )
-                return AgentResult(
+                return _make_result(
                     content=last_text,
                     stop_reason="empty_response",
-                    tool_calls=counters["tool_calls"],
-                    retries=counters["retries"],
-                    compactions=counters["compactions"],
+                    counters=counters,
                     receipts=receipts,
                     calls=call_records,
                     messages=messages,
                     last_text=last_text,
-                    rounds=counters["rounds"],
-                    model_calls=int(getattr(budget, "model_calls", 0)),
-                    elapsed_seconds=round(time.monotonic() - started, 3),
+                    budget=budget,
+                    started=started,
                 )
 
             if require_stop_tool and stop_tool_set:
@@ -392,34 +387,28 @@ async def run_tool_loop_async(
                         )
                     )
                     continue
-                return AgentResult(
+                return _make_result(
                     content=text,
                     stop_reason="missing_stop_tool",
-                    tool_calls=counters["tool_calls"],
-                    retries=counters["retries"],
-                    compactions=counters["compactions"],
+                    counters=counters,
                     receipts=receipts,
                     calls=call_records,
                     messages=messages,
                     last_text=last_text,
-                    rounds=counters["rounds"],
-                    model_calls=int(getattr(budget, "model_calls", 0)),
-                    elapsed_seconds=round(time.monotonic() - started, 3),
+                    budget=budget,
+                    started=started,
                 )
 
-            return AgentResult(
+            return _make_result(
                 content=text,
                 stop_reason="complete",
-                tool_calls=counters["tool_calls"],
-                retries=counters["retries"],
-                compactions=counters["compactions"],
+                counters=counters,
                 receipts=receipts,
                 calls=call_records,
                 messages=messages,
                 last_text=last_text,
-                rounds=counters["rounds"],
-                model_calls=int(getattr(budget, "model_calls", 0)),
-                elapsed_seconds=round(time.monotonic() - started, 3),
+                budget=budget,
+                started=started,
             )
 
         consecutive_empty_responses = 0
@@ -429,22 +418,17 @@ async def run_tool_loop_async(
             stop_tool_set and calls and all(str(c.get("name") or "") in stop_tool_set for c in calls)
         )
         if round_index >= max_rounds and not only_stop_calls:
-            _emit(
+            _emit_round(
                 event_sink,
-                {
-                    "event": "llm_round",
-                    "ts": time.time(),
-                    "session_id": session_id or task_id,
-                    "stage": stage,
-                    "task_id": task_id,
-                    "round": round_index,
-                    "duration_ms": round(call_elapsed * 1000, 1),
-                    "usage": usage_details,
-                    "assistant_content": text,
-                    "reasoning_content": reasoning_text,
-                    "tool_calls": _serialize_calls(calls),
-                    "tool_results": [],
-                },
+                session_id=session_id or task_id,
+                stage=stage,
+                task_id=task_id,
+                round_index=round_index,
+                elapsed=call_elapsed,
+                usage_details=usage_details,
+                text=text,
+                reasoning_text=reasoning_text,
+                tool_calls=calls,
             )
             return await _exhaust("round_limit")
 
@@ -466,87 +450,57 @@ async def run_tool_loop_async(
                     calls, tool_list, budget=budget, retry=retry, parallel_tools=parallel_tools
                 )
         except BudgetStop as exc:
-            _emit(
+            _emit_round(
                 event_sink,
-                {
-                    "event": "llm_round",
-                    "ts": time.time(),
-                    "session_id": session_id or task_id,
-                    "stage": stage,
-                    "task_id": task_id,
-                    "round": round_index,
-                    "duration_ms": round(call_elapsed * 1000, 1),
-                    "usage": usage_details,
-                    "assistant_content": text,
-                    "reasoning_content": reasoning_text,
-                    "tool_calls": _serialize_calls(calls),
-                    "tool_results": [],
-                },
+                session_id=session_id or task_id,
+                stage=stage,
+                task_id=task_id,
+                round_index=round_index,
+                elapsed=call_elapsed,
+                usage_details=usage_details,
+                text=text,
+                reasoning_text=reasoning_text,
+                tool_calls=calls,
             )
             return await _exhaust(exc.reason)
 
-        stopped_tool = ""
-        stop_payload: Any = None
-        round_tool_results: list[dict[str, Any]] = []
-        for call, result in zip(calls, results):
-            counters["tool_calls"] += 1
-            name = str(call.get("name") or "")
-            arguments = parse_arguments(call.get("args", {}))
-            content, receipt = render_result(
-                tool=name,
-                arguments=arguments,
-                result=result,
-                counter=counter,
-                max_tokens=max(100, int(max_result_tokens)),
-                store=store,
-            )
-            receipts.append({**receipt, "round": round_index})
-            call_id = str(call.get("id") or name or "unknown")
-            messages.append(ToolMessage(content=content, tool_call_id=call_id))
-            round_tool_results.append(
-                {
-                    "tool": name,
-                    "call_id": call_id,
-                    "receipt": receipt,
-                    "result_preview": content[:2000],
-                }
-            )
-            if name in stop_tool_set and not (isinstance(result, dict) and result.get("error")):
-                stopped_tool = name
-                stop_payload = result
-
-        _emit(
+        counters["tool_calls"] += len(calls)
+        round_tool_results, stopped_tool, stop_payload = _append_tool_results(
+            calls=calls,
+            results=results,
+            round_index=round_index,
+            counter=counter,
+            max_result_tokens=max_result_tokens,
+            store=store,
+            receipts=receipts,
+            messages=messages,
+            stop_tool_set=stop_tool_set,
+        )
+        _emit_round(
             event_sink,
-            {
-                "event": "llm_round",
-                "ts": time.time(),
-                "session_id": session_id or task_id,
-                "stage": stage,
-                "task_id": task_id,
-                "round": round_index,
-                "duration_ms": round(call_elapsed * 1000, 1),
-                "usage": usage_details,
-                "assistant_content": text,
-                "reasoning_content": reasoning_text,
-                "tool_calls": _serialize_calls(calls),
-                "tool_results": round_tool_results,
-            },
+            session_id=session_id or task_id,
+            stage=stage,
+            task_id=task_id,
+            round_index=round_index,
+            elapsed=call_elapsed,
+            usage_details=usage_details,
+            text=text,
+            reasoning_text=reasoning_text,
+            tool_calls=calls,
+            tool_results=round_tool_results,
         )
 
         if stopped_tool:
-            return AgentResult(
+            return _make_result(
                 content=last_text or json.dumps(stop_payload, ensure_ascii=False, default=str),
                 stop_reason="finish_tool",
-                tool_calls=counters["tool_calls"],
-                retries=counters["retries"],
-                compactions=counters["compactions"],
+                counters=counters,
                 receipts=receipts,
                 calls=call_records,
                 messages=messages,
                 last_text=last_text,
-                rounds=counters["rounds"],
-                model_calls=int(getattr(budget, "model_calls", 0)),
-                elapsed_seconds=round(time.monotonic() - started, 3),
+                budget=budget,
+                started=started,
                 stopped_by_tool=stopped_tool,
                 stop_tool_payload=stop_payload,
             )
@@ -614,6 +568,111 @@ def repair_pending_tool_calls(messages: list[Any], *, reason: str = "interrupted
         )
 
 
+def _make_result(
+    *,
+    content: str,
+    stop_reason: str,
+    counters: dict[str, int],
+    receipts: list[dict[str, Any]],
+    calls: list[dict[str, Any]],
+    messages: list[Any],
+    last_text: str,
+    budget: Any,
+    started: float,
+    stopped_by_tool: str = "",
+    stop_tool_payload: Any = None,
+) -> AgentResult:
+    return AgentResult(
+        content=content,
+        stop_reason=stop_reason,
+        tool_calls=counters["tool_calls"],
+        retries=counters["retries"],
+        compactions=counters["compactions"],
+        receipts=receipts,
+        calls=calls,
+        messages=messages,
+        last_text=last_text,
+        rounds=counters["rounds"],
+        model_calls=int(getattr(budget, "model_calls", 0)),
+        elapsed_seconds=round(time.monotonic() - started, 3),
+        stopped_by_tool=stopped_by_tool,
+        stop_tool_payload=stop_tool_payload,
+    )
+
+
+def _emit_round(
+    event_sink: Callable[[dict[str, Any]], None] | None,
+    *,
+    session_id: str,
+    stage: str,
+    task_id: str,
+    round_index: int,
+    elapsed: float,
+    usage_details: dict[str, Any],
+    text: str,
+    reasoning_text: str,
+    tool_calls: list[dict[str, Any]] | None = None,
+    tool_results: list[dict[str, Any]] | None = None,
+) -> None:
+    _emit(
+        event_sink,
+        {
+            "event": "llm_round",
+            "ts": time.time(),
+            "session_id": session_id,
+            "stage": stage,
+            "task_id": task_id,
+            "round": round_index,
+            "duration_ms": round(elapsed * 1000, 1),
+            "usage": usage_details,
+            "assistant_content": text,
+            "reasoning_content": reasoning_text,
+            "tool_calls": _serialize_calls(tool_calls or []),
+            "tool_results": tool_results or [],
+        },
+    )
+
+
+def _append_tool_results(
+    *,
+    calls: list[dict[str, Any]],
+    results: list[Any],
+    round_index: int,
+    counter: TokenCounter,
+    max_result_tokens: int,
+    store: ToolResultStore | None,
+    receipts: list[dict[str, Any]],
+    messages: list[Any],
+    stop_tool_set: frozenset[str],
+) -> tuple[list[dict[str, Any]], str, Any]:
+    from langchain_core.messages import ToolMessage
+
+    stopped_tool = ""
+    stop_payload: Any = None
+    round_tool_results: list[dict[str, Any]] = []
+    for call, result in zip(calls, results):
+        name = str(call.get("name") or "")
+        arguments = parse_arguments(call.get("args", {}))
+        content, receipt = render_result(
+            tool=name,
+            arguments=arguments,
+            result=result,
+            counter=counter,
+            max_tokens=max(100, int(max_result_tokens)),
+            store=store,
+        )
+        receipts.append({**receipt, "round": round_index})
+        call_id = str(call.get("id") or name or "unknown")
+        messages.append(ToolMessage(content=content, tool_call_id=call_id))
+        round_tool_results.append(
+            {"tool": name, "call_id": call_id, "receipt": receipt, "result_preview": content[:2000]}
+        )
+        if name in stop_tool_set and not (isinstance(result, dict) and result.get("error")):
+            stopped_tool = name
+            stop_payload = result
+    return round_tool_results, stopped_tool, stop_payload
+
+
 async def _handle_exhaustion(
     *,
     finalize: bool,
@@ -640,7 +699,7 @@ async def _handle_exhaustion(
     event_sink: Callable[[dict[str, Any]], None] | None,
     started: float,
 ) -> AgentResult:
-    from langchain_core.messages import HumanMessage, ToolMessage
+    from langchain_core.messages import HumanMessage
 
     repair_pending_tool_calls(messages, reason=reason)
     if not finalize:
@@ -648,19 +707,16 @@ async def _handle_exhaustion(
 
     remaining = budget.remaining_seconds() if hasattr(budget, "remaining_seconds") else None
     if _usage_exceeded(usage) or (remaining is not None and remaining <= 0):
-        return AgentResult(
+        return _make_result(
             content=last_text,
             stop_reason=reason,
-            tool_calls=counters["tool_calls"],
-            retries=counters["retries"],
-            compactions=counters["compactions"],
+            counters=counters,
             receipts=receipts,
             calls=calls,
             messages=messages,
             last_text=last_text,
-            rounds=counters["rounds"],
-            model_calls=int(getattr(budget, "model_calls", 0)),
-            elapsed_seconds=round(time.monotonic() - started, 3),
+            budget=budget,
+            started=started,
         )
 
     terminal_tools = [t for t in tools if getattr(t, "name", "") in stop_tools]
@@ -682,10 +738,9 @@ async def _handle_exhaustion(
             )
         )
         try:
-            grace_model = model.bind_tools(terminal_tools)
             call_started = time.monotonic()
             response = await _model_call_async(
-                grace_model,
+                model.bind_tools(terminal_tools),
                 messages,
                 budget,
                 request_timeout,
@@ -709,7 +764,8 @@ async def _handle_exhaustion(
                 getattr(response, "usage_metadata", None),
                 getattr(response, "response_metadata", None),
             )
-            calls.append(_call_record(response, counters["rounds"], call_elapsed))
+            round_idx = counters["rounds"]
+            calls.append(_call_record(response, round_idx, call_elapsed))
             messages.append(response)
             counters["rounds"] += 1
             text = response_text(response) or last_text
@@ -717,97 +773,78 @@ async def _handle_exhaustion(
             grace_calls = list(getattr(response, "tool_calls", []) or [])
             if grace_calls:
                 by_name = {getattr(t, "name", ""): t for t in terminal_tools}
-                stopped_tool = ""
-                stop_payload: Any = None
-                round_tool_results: list[dict[str, Any]] = []
+                grace_results: list[Any] = []
                 for call in grace_calls:
                     name = str(call.get("name") or "")
-                    call_id = str(call.get("id") or name or "unknown")
-                    arguments = parse_arguments(call.get("args", {}))
                     if name not in stop_tools:
-                        result: Any = {"error": f"only terminal tools ({stop_csv}) are allowed during finalization"}
+                        grace_results.append({"error": f"only terminal tools ({stop_csv}) are allowed during finalization"})
                     else:
                         counters["tool_calls"] += 1
-                        result = await _execute_tool_async(by_name.get(name), name, arguments, budget, retry)
-                    content, receipt = render_result(
-                        tool=name,
-                        arguments=arguments,
-                        result=result,
-                        counter=counter,
-                        max_tokens=max(100, int(max_result_tokens)),
-                        store=store,
-                    )
-                    receipts.append({**receipt, "round": counters["rounds"] - 1})
-                    messages.append(ToolMessage(content=content, tool_call_id=call_id))
-                    round_tool_results.append(
-                        {"tool": name, "call_id": call_id, "receipt": receipt, "result_preview": content[:2000]}
-                    )
-                    if name in stop_tools and not (isinstance(result, dict) and result.get("error")):
-                        stopped_tool = name
-                        stop_payload = result
-                _emit(
+                        grace_results.append(
+                            await _execute_tool_async(
+                                by_name.get(name), name, parse_arguments(call.get("args", {})), budget, retry
+                            )
+                        )
+                round_tool_results, stopped_tool, stop_payload = _append_tool_results(
+                    calls=grace_calls,
+                    results=grace_results,
+                    round_index=round_idx,
+                    counter=counter,
+                    max_result_tokens=max_result_tokens,
+                    store=store,
+                    receipts=receipts,
+                    messages=messages,
+                    stop_tool_set=stop_tools,
+                )
+                _emit_round(
                     event_sink,
-                    {
-                        "event": "llm_round",
-                        "ts": time.time(),
-                        "session_id": session_id or task_id,
-                        "stage": stage,
-                        "task_id": task_id,
-                        "round": counters["rounds"] - 1,
-                        "duration_ms": round(call_elapsed * 1000, 1),
-                        "usage": usage_details,
-                        "assistant_content": text,
-                        "reasoning_content": reasoning_text,
-                        "tool_calls": _serialize_calls(grace_calls),
-                        "tool_results": round_tool_results,
-                    },
+                    session_id=session_id or task_id,
+                    stage=stage,
+                    task_id=task_id,
+                    round_index=round_idx,
+                    elapsed=call_elapsed,
+                    usage_details=usage_details,
+                    text=text,
+                    reasoning_text=reasoning_text,
+                    tool_calls=grace_calls,
+                    tool_results=round_tool_results,
                 )
                 if stopped_tool:
-                    return AgentResult(
+                    return _make_result(
                         content=text or json.dumps(stop_payload, ensure_ascii=False, default=str),
                         stop_reason="finish_tool",
-                        tool_calls=counters["tool_calls"],
-                        retries=counters["retries"],
-                        compactions=counters["compactions"],
+                        counters=counters,
                         receipts=receipts,
                         calls=calls,
                         messages=messages,
                         last_text=text,
-                        rounds=counters["rounds"],
-                        model_calls=int(getattr(budget, "model_calls", 0)),
-                        elapsed_seconds=round(time.monotonic() - started, 3),
+                        budget=budget,
+                        started=started,
                         stopped_by_tool=stopped_tool,
                         stop_tool_payload=stop_payload,
                     )
-            return AgentResult(
+            return _make_result(
                 content=text,
                 stop_reason=reason,
-                tool_calls=counters["tool_calls"],
-                retries=counters["retries"],
-                compactions=counters["compactions"],
+                counters=counters,
                 receipts=receipts,
                 calls=calls,
                 messages=messages,
                 last_text=text,
-                rounds=counters["rounds"],
-                model_calls=int(getattr(budget, "model_calls", 0)),
-                elapsed_seconds=round(time.monotonic() - started, 3),
+                budget=budget,
+                started=started,
             )
         except Exception:
-            text = last_text
-            return AgentResult(
-                content=text,
+            return _make_result(
+                content=last_text,
                 stop_reason=reason,
-                tool_calls=counters["tool_calls"],
-                retries=counters["retries"],
-                compactions=counters["compactions"],
+                counters=counters,
                 receipts=receipts,
                 calls=calls,
                 messages=messages,
-                last_text=text,
-                rounds=counters["rounds"],
-                model_calls=int(getattr(budget, "model_calls", 0)),
-                elapsed_seconds=round(time.monotonic() - started, 3),
+                last_text=last_text,
+                budget=budget,
+                started=started,
             )
 
     messages.append(
@@ -843,19 +880,16 @@ async def _handle_exhaustion(
         text = response_text(response) or last_text
     except Exception:
         text = last_text
-    return AgentResult(
+    return _make_result(
         content=text,
         stop_reason=reason,
-        tool_calls=counters["tool_calls"],
-        retries=counters["retries"],
-        compactions=counters["compactions"],
+        counters=counters,
         receipts=receipts,
         calls=calls,
         messages=messages,
         last_text=text,
-        rounds=counters["rounds"],
-        model_calls=int(getattr(budget, "model_calls", 0)),
-        elapsed_seconds=round(time.monotonic() - started, 3),
+        budget=budget,
+        started=started,
     )
 
 

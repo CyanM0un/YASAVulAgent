@@ -7,10 +7,10 @@ import json
 import logging
 import sqlite3
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ..storage import utc_now as _utc_now
 from .toolboxes.shell import redact_secrets
 
 
@@ -51,10 +51,6 @@ def _finding_content_hash(
         sort_keys=True,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
-
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _stable_id(prefix: str, *parts: str) -> str:
@@ -1016,6 +1012,40 @@ class WorkspaceStore:
             else:
                 rows = self._conn.execute("SELECT * FROM sessions ORDER BY updated_at").fetchall()
         return [dict(r) for r in rows]
+
+    def summarize_progress(self, *, stage: str, mandatory_ids: list[str] | None = None) -> str:
+        """Render concise persisted progress from SQLite for compaction checkpoints."""
+        cov = self.list_coverage(stage=stage)
+        notes = self.list_notes(stage=stage, limit=10)
+        lines: list[str] = []
+        if stage == "discover":
+            entries = self.list_entries()
+            if entries:
+                recent = [f"{e['entry_id']} {e['path']}:{e['line_start']}-{e['line_end']} ({e['name']})" for e in entries[-20:]]
+                lines.append(f"- Recorded entries ({len(entries)}): " + "; ".join(recent))
+        elif stage == "audit":
+            findings = self.list_findings()
+            if findings:
+                recent = [f"{f['finding_id']} ({f['cwe_id']}, {f['file_path']}:{f['line_start']})" for f in findings[-15:]]
+                lines.append(f"- Recorded findings ({len(findings)}): " + "; ".join(recent))
+            if mandatory_ids:
+                covered = {
+                    str(c.get("target") or "").strip() for c in cov if str(c.get("status", "")).lower() != "gap"
+                } | {str(f.get("entry_id") or "").strip() for f in findings if f.get("entry_id")}
+                remaining = [eid for eid in mandatory_ids if eid not in covered]
+                lines.append(
+                    f"- Batch entries remaining ({len(remaining)}/{len(mandatory_ids)}): "
+                    + (", ".join(remaining[:20]) if remaining else "none")
+                )
+        done = [c["target"] for c in cov if str(c.get("status", "")).lower() != "gap"]
+        gaps = [c["target"] for c in cov if str(c.get("status", "")).lower() == "gap"]
+        if done:
+            lines.append(f"- Covered ({len(done)}): " + ", ".join(done[-20:]))
+        if gaps:
+            lines.append(f"- Gaps ({len(gaps)}): " + ", ".join(gaps[-12:]))
+        if notes:
+            lines.append(f"- Notes ({len(notes)}): " + ", ".join(str(n.get("key") or "") for n in notes[:8]))
+        return "\n".join(lines)
 
 
 def _normalize_repro_hint(repro_hint: dict[str, Any] | None) -> dict[str, str]:

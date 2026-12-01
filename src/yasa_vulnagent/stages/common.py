@@ -1,10 +1,43 @@
 from __future__ import annotations
 
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from ..storage import save_stage_record, save_state, utc_now
 from ..workflow.state import RunState, StageRecord
+
+
+def workspace_path(state: RunState) -> Path:
+    return Path(state["stages_dir"]).parent / "workspace.sqlite"
+
+
+def load_stage_prompt(stage: str, name: str) -> str:
+    return files(f"yasa_vulnagent.stages.{stage}.prompts").joinpath(name).read_text(encoding="utf-8")
+
+
+def normalize_limitations(items: list[str] | None) -> list[str]:
+    cleaned: list[str] = []
+    for raw in items or []:
+        text = str(raw or "").strip()[:300]
+        if text and text not in cleaned:
+            cleaned.append(text)
+        if len(cleaned) >= 10:
+            break
+    return cleaned
+
+
+class NullAsyncContext:
+    """Async no-op context wrapper for pre-injected MCP sessions in tests/subflows."""
+
+    def __init__(self, value: Any) -> None:
+        self.session = value
+
+    async def __aenter__(self) -> "NullAsyncContext":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None
 
 
 def record_stage(

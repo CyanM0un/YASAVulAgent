@@ -1,86 +1,84 @@
-"""Unit tests for Phase 2 (P1) push-based Discover->Audit queue, noise gates, and FsToolbox hints."""
+"""Unit tests for SQLite-driven audit batch queue, noise gates, and FsToolbox hints."""
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 
 from yasa_vulnagent.agent.toolboxes.fs import FsToolbox
 from yasa_vulnagent.agent.workspace import WorkspaceStore
-from yasa_vulnagent.stages.audit.node import _build_specialist_assignment_dossier
+from yasa_vulnagent.stages.audit.node import _plan_audit_batches
 from yasa_vulnagent.stages.audit.tools import specialist_tools
 
 
 class Phase2AuditPushAndGuardsTests(unittest.TestCase):
-    def test_build_specialist_assignment_dossier_pushes_entries_authz_matrix_and_gaps(self) -> None:
+    def test_plan_audit_batches_chunks_large_files_schedules_gaps_and_skips_audited(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ws = WorkspaceStore(Path(tmp) / "workspace.sqlite")
             try:
-                e_http = ws.record_entry(
-                    path="app/Http/Controllers/ConversationsController.php",
-                    line_start=50,
-                    line_end=90,
-                    name="ConversationsController@view",
-                    input_origin="GET /conversation/{id}",
-                    registration="routes/web.php:40",
-                    activation="GET",
-                    input_binding="id",
-                    trust_boundary="auth",
-                    evidence_refs=["source:app/Http/Controllers/ConversationsController.php:50-90"],
-                    entry_kind="http",
-                    entity="Conversation",
-                    auth_gate="authorize('viewCached', $conv)",
-                )
-                e_disp = ws.record_entry(
-                    path="app/Http/Controllers/ConversationsController.php",
-                    line_start=2249,
-                    line_end=2290,
-                    name="ajax action: conversation_merge",
-                    input_origin="POST /conversation/ajax",
-                    registration="switch($request->action)",
-                    activation="POST",
-                    input_binding="conversation_id, merge_id",
-                    trust_boundary="auth",
-                    evidence_refs=["source:app/Http/Controllers/ConversationsController.php:2249-2290"],
-                    entry_kind="dispatcher_action",
-                    entity="Conversation",
-                    auth_gate="can('view', $conv) only",
-                )
+                # 12 entries in one oversized controller -> must split into 2 bounded batches (10 + 2)
+                conv_ids: list[str] = []
+                for idx in range(12):
+                    e = ws.record_entry(
+                        path="app/Http/Controllers/ConversationsController.php",
+                        line_start=100 + idx * 40,
+                        line_end=135 + idx * 40,
+                        name=f"ajax action: case_{idx}",
+                        input_origin="POST /conversation/ajax",
+                        registration="switch($request->action)",
+                        activation="POST",
+                        input_binding="conversation_id",
+                        trust_boundary="auth",
+                        evidence_refs=[f"source:app/Http/Controllers/ConversationsController.php:{100 + idx * 40}-{135 + idx * 40}"],
+                        entry_kind="dispatcher_action",
+                        entity="Conversation",
+                        auth_gate="can('view', $conv)",
+                    )
+                    conv_ids.append(e["entry_id"])
+
                 ws.record_coverage(
                     stage="discover",
-                    target="app/Http/Controllers/MailboxesController.php",
+                    target="app/Http/Controllers/MailboxesController.php — not read",
                     status="gap",
-                    summary="OAuth routes not yet audited",
+                    summary="budget exhausted",
                 )
 
-                block, mandatory = _build_specialist_assignment_dossier(
-                    ws,
-                    scope_paths=["app/Http/Controllers/ConversationsController.php"],
-                    assigned_gaps=["MailboxesController"],
+                batches = _plan_audit_batches(ws, audit_mode="combined", batch_size=10)
+                entry_batches = [b for b in batches if b["kind"] == "entries"]
+                gap_batches = [b for b in batches if b["kind"] == "gaps"]
+                sink_batches = [b for b in batches if b["kind"] == "shared_sinks"]
+
+                self.assertEqual(len(entry_batches), 2)
+                self.assertEqual(len(entry_batches[0]["mandatory_entry_ids"]), 10)
+                self.assertEqual(len(entry_batches[1]["mandatory_entry_ids"]), 2)
+                self.assertIn("Conversation", entry_batches[0]["authz_matrix"])
+                self.assertEqual(len(gap_batches), 1)
+                self.assertEqual(gap_batches[0]["gaps"][0]["target"], "app/Http/Controllers/MailboxesController.php — not read")
+                self.assertEqual(len(sink_batches), 1)
+
+                # Resuming after first 10 entries + gap are audited skips them automatically
+                for eid in conv_ids[:10]:
+                    ws.record_coverage(stage="audit", target=eid, status="audited_safe", summary="checked")
+                ws.record_coverage(
+                    stage="audit",
+                    target="app/Http/Controllers/MailboxesController.php",
+                    status="complete",
+                    summary="audited",
                 )
-                self.assertIn("[PRE-LOADED DISCOVER DOSSIER", block)
-                payload = json.loads(block.split("\n", 3)[-1])
-                self.assertEqual(payload["assigned_entries_count"], 2)
-                # Auto-matched mandatory includes dispatcher_action (not plain http unless explicitly assigned)
-                self.assertEqual(mandatory, [e_disp["entry_id"]])
-                self.assertIn("Conversation", payload["pre_rendered_entity_authz_matrix"])
-                self.assertEqual(len(payload["pre_rendered_entity_authz_matrix"]["Conversation"]), 2)
+                resumed = _plan_audit_batches(ws, audit_mode="combined", batch_size=10)
                 self.assertEqual(
-                    payload["assigned_discover_gaps"][0]["target"],
-                    "app/Http/Controllers/MailboxesController.php",
+                    [eid for b in resumed if b["kind"] == "entries" for eid in b["mandatory_entry_ids"]],
+                    conv_ids[10:],
                 )
+                self.assertEqual([b for b in resumed if b["kind"] == "gaps"], [])
 
-                # Explicit assigned_entry_ids makes even plain http entries mandatory
-                _, explicit_mandatory = _build_specialist_assignment_dossier(
-                    ws,
-                    assigned_entry_ids=[e_http["entry_id"], e_disp["entry_id"]],
-                )
-                self.assertEqual(explicit_mandatory, [e_http["entry_id"], e_disp["entry_id"]])
+                # WorkspaceStore.summarize_progress reflects live SQLite progress
+                hint = ws.summarize_progress(stage="audit", mandatory_ids=conv_ids)
+                self.assertIn("Batch entries remaining (2/12)", hint)
             finally:
                 ws.close()
 
-    def test_specialist_agent_finish_enforces_mandatory_entries_with_grace_valve(self) -> None:
+    def test_specialist_agent_finish_enforces_batch_entries_with_single_grace_nudge(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = root / "repo"
@@ -93,7 +91,7 @@ class Phase2AuditPushAndGuardsTests(unittest.TestCase):
                     for t in specialist_tools(
                         ws,
                         repo,
-                        session_id="audit-spec-1",
+                        session_id="audit-batch-01",
                         mandatory_entry_ids=["entry-aaa", "entry-bbb"],
                     )
                 }
@@ -119,25 +117,20 @@ class Phase2AuditPushAndGuardsTests(unittest.TestCase):
                 )
                 self.assertNotIn("error", saved)
 
-                # Attempt 2: blocks only entry-bbb
-                res2 = tools["agent_finish"].invoke({"summary": "still missing bbb"})
-                self.assertIn("error", res2)
-                self.assertEqual(res2["missing_entry_ids"], ["entry-bbb"])
-
-                # Attempt 3: grace valve lets it finish while surfacing and persisting uncovered_entry_ids as audit gap
-                res3 = tools["agent_finish"].invoke({"summary": "budget exhausted"})
-                self.assertEqual(res3["status"], "finished")
-                self.assertEqual(res3["uncovered_entry_ids"], ["entry-bbb"])
+                # Attempt 2: grace valve lets it finish while persisting uncovered entry-bbb as audit gap
+                res2 = tools["agent_finish"].invoke({"summary": "budget exhausted"})
+                self.assertEqual(res2["status"], "finished")
+                self.assertEqual(res2["uncovered_entry_ids"], ["entry-bbb"])
                 audit_gaps = ws.list_coverage(stage="audit", status="gap")
                 self.assertEqual([g["target"] for g in audit_gaps], ["entry-bbb"])
 
-                # A 'gap' coverage record MUST NOT satisfy the mandatory finish gate on a new specialist
+                # A 'gap' coverage record MUST NOT satisfy the finish gate on a new specialist
                 tools_gap_check = {
                     t.name: t
                     for t in specialist_tools(
                         ws,
                         repo,
-                        session_id="audit-spec-gap",
+                        session_id="audit-batch-gap",
                         mandatory_entry_ids=["entry-aaa", "entry-bbb"],
                     )
                 }
@@ -145,14 +138,14 @@ class Phase2AuditPushAndGuardsTests(unittest.TestCase):
                 self.assertIn("error", res_gap)
                 self.assertEqual(res_gap["missing_entry_ids"], ["entry-bbb"])
 
-                # Clean path: both entries covered -> finishes on first try without uncovered_entry_ids
-                ws.record_coverage(stage="audit", target="entry-bbb", status="complete", summary="verified safe")
+                # Clean path: both entries covered -> finishes on first try and list_entries(unaudited_only=True) == 0
+                ws.record_coverage(stage="audit", target="entry-bbb", status="audited_safe", summary="verified safe")
                 tools_clean = {
                     t.name: t
                     for t in specialist_tools(
                         ws,
                         repo,
-                        session_id="audit-spec-2",
+                        session_id="audit-batch-02",
                         mandatory_entry_ids=["entry-aaa", "entry-bbb"],
                     )
                 }

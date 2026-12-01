@@ -143,7 +143,7 @@ def load_run_findings(run_dir: Path) -> tuple[list[dict[str, Any]], dict[str, An
 
 
 _EVIDENCE_LOC_RE = re.compile(
-    r"^(?:source:)?([^:\s]+?\.(?:java|php|xml|yml|yaml|twig|jsp|html))(?::(\d+)(?:-(\d+))?)?",
+    r"^(?:source:)?([^:\s]+?\.(?:java|kt|php|py|go|js|ts|tsx|jsx|rb|rs|c|cc|cpp|h|hpp|cs|xml|yml|yaml|json|twig|jsp|html|blade\.php))(?::(\d+)(?:-(\d+))?)?",
     re.IGNORECASE,
 )
 

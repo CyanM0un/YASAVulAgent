@@ -71,6 +71,7 @@ class TestYasaMcpSchemaContract(unittest.TestCase):
         self.assertIn("get_import_by_file", schemas)
         self.assertIn("get_call_graph", schemas)
         self.assertIn("get_reference_by_function", schemas)
+        self.assertIn("get_function_by_call", schemas)
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp).resolve()
@@ -87,6 +88,7 @@ class TestYasaMcpSchemaContract(unittest.TestCase):
                     "get_import_by_file",
                     "get_call_graph",
                     "get_reference_by_function",
+                    "get_function_by_call",
                 },
             )
 
@@ -97,6 +99,7 @@ class TestYasaMcpSchemaContract(unittest.TestCase):
                 "get_import_by_file": {"file_path": "app/views.py", "max_results": 25},
                 "get_call_graph": {"name": "fetch_webhook", "file_path": "app/views.py", "depth": 3},
                 "get_reference_by_function": {"name": "fetch_webhook", "file_path": "app/views.py", "max_results": 10},
+                "get_function_by_call": {"function_call": "Helper::checkPort($host, $port)", "file_path": "app/Http/Controllers/MailboxesController.php", "line": 733},
             }
 
             async def _invoke_all() -> None:
@@ -139,6 +142,39 @@ class TestYasaMcpSchemaContract(unittest.TestCase):
             result = asyncio.run(tools["search_symbol"].ainvoke({"query": "foo"}))
             self.assertIn("error", result)
             self.assertIn("validation failed", result["error"])
+
+    def test_get_function_filters_by_file_path_and_defaults_to_summary(self) -> None:
+        from yasa_vulnagent.agent.runtime import _PARALLEL_TOOL_NAMES
+
+        mixed_results = json.dumps(
+            {
+                "results": [
+                    {"function_fqn": "App::AfterAppUpdate::handle", "file_path": "app/Console/Commands/AfterAppUpdate.php"},
+                    {"function_fqn": "App::SendAlert::handle", "file_path": "app/Jobs/SendAlert.php"},
+                ],
+                "total_count": 2,
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            session = _RecordingMcpSession(text=mixed_results)
+            toolbox = YasaToolbox(session, repo)
+            tools = {tool.name: tool for tool in toolbox.langchain_tools()}
+
+            res = asyncio.run(
+                tools["get_function"].ainvoke({"name": "handle", "file_path": "app/Jobs/SendAlert.php"})
+            )
+            self.assertEqual(len(res["results"]), 1)
+            self.assertEqual(res["results"][0]["file_path"], "app/Jobs/SendAlert.php")
+            # Default detail_level must be summary, and max_output_tokens must be set
+            _, payload = session.calls[0]
+            self.assertEqual(payload["detail_level"], "summary")
+            self.assertEqual(payload["max_output_tokens"], 3000)
+
+        # Parallel tool whitelist must include real YASA read tools and no bogus get_callers
+        self.assertNotIn("get_callers", _PARALLEL_TOOL_NAMES)
+        for name in ("get_call_graph", "get_reference_by_function", "get_function_by_call"):
+            self.assertIn(name, _PARALLEL_TOOL_NAMES)
 
 
 if __name__ == "__main__":

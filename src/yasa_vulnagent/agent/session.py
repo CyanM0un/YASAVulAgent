@@ -28,6 +28,8 @@ _CHECKPOINT_SYSTEM_PROMPT = (
     "You are compacting an autonomous vulnerability-analysis agent's earlier conversation. "
     "Produce a dense, factual Markdown checkpoint preserving ALL exact file paths, line ranges, "
     "symbol names, entry IDs, finding IDs, hypotheses ruled out, credentials/commands, and open leads. "
+    "If [PreviousCheckpoint] is present, merge new facts into it without dropping prior records. "
+    "Never treat [Evicted read_file] receipts as audited-safe unless an explicit verdict was recorded. "
     "Never generalize or omit concrete identifiers."
 )
 
@@ -58,6 +60,7 @@ class AgentSession:
         parent_session_id: str = "",
         stop_tools: Iterable[str] = (),
         require_stop_tool: bool = False,
+        compaction_hint: Callable[[], str] | None = None,
     ) -> None:
         self.session_id = session_id
         self.name = name
@@ -74,6 +77,7 @@ class AgentSession:
         self.parent_session_id = parent_session_id
         self.stop_tools = frozenset(stop_tools)
         self.require_stop_tool = bool(require_stop_tool)
+        self.compaction_hint = compaction_hint
         self.counter = TokenCounter(str(getattr(model, "model_name", "") or ""))
         self.context = ContextManager(
             self.counter,
@@ -171,7 +175,7 @@ class AgentSession:
                     request_timeout=self.request_timeout,
                     parallel_tools=True,
                     finalize_on_exhaustion=finalize_on_exhaustion,
-                    compaction_hint=compaction_hint,
+                    compaction_hint=compaction_hint if compaction_hint is not None else self.compaction_hint,
                     summarizer=self._summarize_checkpoint,
                     tool_store=self.tool_store,
                     model_semaphore=self.model_semaphore,

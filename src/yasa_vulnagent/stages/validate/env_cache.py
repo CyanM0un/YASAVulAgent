@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from ...agent.artifacts import atomic_write_json
+from ...storage import utc_now as _utc_now
+from ..common import normalize_limitations as _normalize_limitations
 from .docker_env import git_head
 
 try:
@@ -65,10 +67,6 @@ _SOURCE_HASH_IGNORED_DIRS = frozenset(
 )
 _MAX_SOURCE_HASH_FILES = 4_000
 _MAX_SOURCE_HASH_BYTES = 32 * 1024 * 1024
-
-
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _parse_iso(ts: str) -> datetime:
@@ -201,17 +199,6 @@ def compute_env_fingerprint(
         "arch": arch,
         "cacheable": (not dirty) and (bool(commit) or bool(found_manifests)),
     }
-
-
-def _normalize_limitations(items: list[str] | None) -> list[str]:
-    cleaned: list[str] = []
-    for raw in items or []:
-        text = str(raw or "").strip()[:300]
-        if text and text not in cleaned:
-            cleaned.append(text)
-        if len(cleaned) >= 10:
-            break
-    return cleaned
 
 
 class EnvCacheStore:

@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import time
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -31,21 +30,11 @@ from ...config import load_settings
 from ...observability import trace_node
 from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
-from ..common import record_stage
+from ..common import NullAsyncContext, load_stage_prompt, record_stage, workspace_path
 from ..init.scanner import scan_repo_profile
 
 
 logger = logging.getLogger(__name__)
-
-
-def _load_prompt(name: str) -> str:
-    return files("yasa_vulnagent.stages.discover.prompts").joinpath(name).read_text(
-        encoding="utf-8"
-    )
-
-
-def _workspace_path(state: RunState) -> Path:
-    return Path(state["stages_dir"]).parent / "workspace.sqlite"
 
 
 @trace_node("workflow.discover")
@@ -75,7 +64,7 @@ def run_stage(
         max_cost=settings.budget.max_total_cost,
     )
 
-    workspace = WorkspaceStore(_workspace_path(working_state))
+    workspace = WorkspaceStore(workspace_path(working_state))
     try:
         status, message, summary, agents_snap = run_coroutine(
             _run_discover_async(
@@ -251,7 +240,7 @@ async def _run_discover_async(
     mcp_cm = (
         YasaMcpManager(settings, repository)
         if context.yasa_mcp is None
-        else _NullAsyncContext(context.yasa_mcp)
+        else NullAsyncContext(context.yasa_mcp)
     )
     async with mcp_cm as mcp:
         mcp_session = getattr(mcp, "session", mcp)
@@ -265,8 +254,8 @@ async def _run_discover_async(
             meta: dict[str, Any] | None = None,
         ) -> AgentSession:
             worker_tools = [
-                *FsToolbox(repository, scope_paths=scope_paths, cache=read_cache).langchain_tools(),
                 *yasa_tools,
+                *FsToolbox(repository, scope_paths=scope_paths, cache=read_cache).langchain_tools(),
                 *MemoryToolbox(workspace, stage="discover", session_id=session_id).langchain_tools(),
                 *_entry_tools(session_id, include_finish_stage=False),
             ]
@@ -276,7 +265,7 @@ async def _run_discover_async(
                 role=role,
                 stage="discover.worker",
                 model=model,
-                system_prompt=_load_prompt("worker.md"),
+                system_prompt=load_stage_prompt("discover", "worker.md"),
                 tools=worker_tools,
                 context_tokens=settings.agent.context_tokens,
                 compaction_trigger=settings.agent.compaction_trigger,
@@ -290,13 +279,14 @@ async def _run_discover_async(
                 transcript_dir=transcript_dir,
                 parent_session_id="discover-root",
                 stop_tools=("agent_finish",),
+                compaction_hint=lambda: workspace.summarize_progress(stage="discover"),
             )
 
         coordinator.set_subagent_builder(build_worker)
 
         root_tools = [
-            *FsToolbox(repository, cache=read_cache).langchain_tools(),
             *yasa_tools,
+            *FsToolbox(repository, cache=read_cache).langchain_tools(),
             *MemoryToolbox(workspace, stage="discover", session_id="discover-root").langchain_tools(),
             *coordinator.root_tools(),
             *_entry_tools("discover-root", include_finish_stage=True),
@@ -307,7 +297,7 @@ async def _run_discover_async(
             role="discover_root",
             stage="discover.root",
             model=model,
-            system_prompt=_load_prompt("root.md"),
+            system_prompt=load_stage_prompt("discover", "root.md"),
             tools=root_tools,
             context_tokens=settings.agent.context_tokens,
             compaction_trigger=settings.agent.compaction_trigger,
@@ -320,6 +310,7 @@ async def _run_discover_async(
             model_semaphore=semaphore,
             transcript_dir=transcript_dir,
             stop_tools=("finish_discover",),
+            compaction_hint=lambda: workspace.summarize_progress(stage="discover"),
         )
         coordinator.register_session(root_session)
 
@@ -381,14 +372,3 @@ async def _run_discover_async(
         summary if not gaps else f"{summary}\nGaps: {'; '.join(gaps)}",
         agents,
     )
-
-
-class _NullAsyncContext:
-    def __init__(self, value: Any) -> None:
-        self.session = value
-
-    async def __aenter__(self) -> "_NullAsyncContext":
-        return self
-
-    async def __aexit__(self, *_: Any) -> None:
-        return None

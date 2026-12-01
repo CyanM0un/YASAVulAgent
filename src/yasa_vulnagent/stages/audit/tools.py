@@ -72,7 +72,35 @@ def catalog_tools() -> list[StructuredTool]:
 
 
 _THIRD_PARTY_PATH_PREFIXES = ("vendor/", "node_modules/", "third_party/", "external/")
-_TERMINAL_AUDIT_COVERAGE_STATUSES = frozenset({"complete", "reviewed", "audited_safe"})
+_TERMINAL_AUDIT_COVERAGE_STATUSES = frozenset({"complete", "reviewed", "audited_safe", "done"})
+
+
+def covered_audit_targets(workspace: WorkspaceStore) -> set[str]:
+    audited_targets = {
+        str(c.get("target") or "").strip()
+        for c in workspace.list_coverage(stage="audit")
+        if str(c.get("status") or "").strip().lower() in _TERMINAL_AUDIT_COVERAGE_STATUSES
+    }
+    findings = workspace.list_findings()
+    finding_entries = {
+        str(f.get("entry_id") or "").strip()
+        for f in findings
+        if f.get("entry_id")
+    }
+    if findings:
+        for entry in workspace.list_entries(status="confirmed"):
+            eid = entry["entry_id"]
+            if eid in audited_targets or eid in finding_entries:
+                continue
+            for f in findings:
+                if (
+                    f["file_path"] == entry["path"]
+                    and int(f["line_start"]) <= int(entry["line_end"])
+                    and int(f["line_end"]) >= int(entry["line_start"])
+                ):
+                    finding_entries.add(eid)
+                    break
+    return audited_targets | finding_entries
 
 
 def specialist_tools(
@@ -80,8 +108,6 @@ def specialist_tools(
     repository: Path,
     *,
     session_id: str,
-    include_finish_phase: bool = False,
-    finished_sink: dict[str, Any] | None = None,
     mandatory_entry_ids: list[str] | None = None,
 ) -> list[StructuredTool]:
     def list_entries(
@@ -96,14 +122,10 @@ def specialist_tools(
             entry_kind=entry_kind,
             entity=entity,
         )
-        audited_targets = {
-            str(c.get("target") or "")
-            for c in workspace.list_coverage(stage="audit")
-            if c.get("status") in {"complete", "reviewed", "done"}
-        }
+        covered_targets = covered_audit_targets(workspace)
         out_entries: list[dict[str, Any]] = []
         for e in items:
-            is_audited = e["entry_id"] in audited_targets
+            is_audited = e["entry_id"] in covered_targets
             if unaudited_only and is_audited:
                 continue
             out_entries.append(
@@ -248,71 +270,47 @@ def specialist_tools(
         ),
     ]
 
-    if include_finish_phase:
-        def finish_audit_phase(summary: str) -> dict[str, Any]:
-            if finished_sink is not None:
-                finished_sink["summary"] = summary.strip()
-            return {"status": "ok", "candidate_findings": len(workspace.list_findings())}
+    required_entries = [str(eid).strip() for eid in (mandatory_entry_ids or []) if str(eid).strip()]
+    finish_nudges = [0]
 
-        tools.append(
-            StructuredTool.from_function(
-                func=finish_audit_phase,
-                name="finish_audit_phase",
-                description="Finish Audit Phase A after specialists complete and hand off to independent verification.",
-            )
-        )
-    else:
-        required_entries = [str(eid).strip() for eid in (mandatory_entry_ids or []) if str(eid).strip()]
-        finish_nudges = [0]
-
-        def agent_finish(summary: str) -> dict[str, Any]:
-            if required_entries:
-                audited_targets = {
-                    str(c.get("target") or "").strip()
-                    for c in workspace.list_coverage(stage="audit")
-                    if str(c.get("status") or "").strip().lower() in _TERMINAL_AUDIT_COVERAGE_STATUSES
+    def agent_finish(summary: str) -> dict[str, Any]:
+        if required_entries:
+            covered = covered_audit_targets(workspace)
+            missing = [eid for eid in required_entries if eid not in covered]
+            if missing and finish_nudges[0] < 1:
+                finish_nudges[0] += 1
+                return {
+                    "error": (
+                        "cannot finish yet: assigned batch entries have not been closed; "
+                        "inspect each and call record_finding(entry_id=...) or "
+                        "record_coverage(target=<entry_id>, status='complete', summary='<verified line-level verdict>')"
+                    ),
+                    "missing_entry_ids": missing,
+                    "remaining_count": len(missing),
                 }
-                finding_entries = {
-                    str(f.get("entry_id") or "").strip()
-                    for f in workspace.list_findings()
-                    if f.get("entry_id")
+            if missing:
+                for eid in missing:
+                    workspace.record_coverage(
+                        stage="audit",
+                        target=eid,
+                        status="gap",
+                        summary="assigned batch entry not audited before specialist finish",
+                        session_id=session_id,
+                    )
+                return {
+                    "status": "finished",
+                    "summary": summary.strip(),
+                    "uncovered_entry_ids": missing,
                 }
-                covered = audited_targets | finding_entries
-                missing = [eid for eid in required_entries if eid not in covered]
-                if missing and finish_nudges[0] < 2:
-                    finish_nudges[0] += 1
-                    return {
-                        "error": (
-                            "cannot finish yet: assigned high-priority discover entries have not been "
-                            "audited; inspect each and either call record_finding(entry_id=...) or "
-                            "record_coverage(target=<entry_id>, status='complete', summary='<verified line-level verdict>')"
-                        ),
-                        "missing_entry_ids": missing[:15],
-                        "remaining_count": len(missing),
-                    }
-                if missing:
-                    for eid in missing:
-                        workspace.record_coverage(
-                            stage="audit",
-                            target=eid,
-                            status="gap",
-                            summary="assigned high-priority entry not audited before specialist finish",
-                            session_id=session_id,
-                        )
-                    return {
-                        "status": "finished",
-                        "summary": summary.strip(),
-                        "uncovered_entry_ids": missing[:20],
-                    }
-            return {"status": "finished", "summary": summary.strip()}
+        return {"status": "finished", "summary": summary.strip()}
 
-        tools.append(
-            StructuredTool.from_function(
-                func=agent_finish,
-                name="agent_finish",
-                description="Finish this specialist's current audit assignment after covering assigned high-priority entries.",
-            )
+    tools.append(
+        StructuredTool.from_function(
+            func=agent_finish,
+            name="agent_finish",
+            description="Finish this audit batch after closing all assigned entries.",
         )
+    )
     return tools
 
 

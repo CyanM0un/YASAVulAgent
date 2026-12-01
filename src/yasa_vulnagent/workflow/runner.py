@@ -17,10 +17,6 @@ from .graph import build_graph
 from .state import RunContext, RunState, compute_overall_status
 
 
-def _overall_status(state: RunState) -> str:
-    return compute_overall_status(state)
-
-
 def _persist_standalone(
     state: RunState,
     update: dict[str, object],
@@ -83,7 +79,7 @@ def run(
         with dash:
             result = build_graph().invoke(state, context=ctx)
             usage.write(run_file.parent / "usage.json")
-            final_status = _overall_status(result)
+            final_status = compute_overall_status(result)
             final_state: RunState = {
                 **result,
                 "status": final_status,

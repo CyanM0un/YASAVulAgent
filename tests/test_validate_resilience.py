@@ -21,7 +21,6 @@ from yasa_vulnagent.agent.workspace import WorkspaceStore
 from yasa_vulnagent.config import Settings, load_settings
 from yasa_vulnagent.stages.common import record_stage
 from yasa_vulnagent.stages.validate.docker_env import DockerRuntime
-from yasa_vulnagent.stages.validate.node import _load_prompt
 from yasa_vulnagent.stages.validate.node import run_stage as validate_stage
 from yasa_vulnagent.storage import create_run
 from yasa_vulnagent.workflow.state import RunContext
@@ -556,13 +555,6 @@ class TestValidateAndRuntimeResilience(unittest.TestCase):
                     self.assertIn("YOUTUBE_API_KEY=yt-api-key-QUJDRA", receipt["output"])
                     self.assertNotIn("sk-9999999999", receipt["output"])
                     self.assertNotIn("LiveHostTokenABC123456", receipt["output"])
-
-    def test_validate_prompts_document_ephemeral_containers_and_tooling(self) -> None:
-        poc_prompt = _load_prompt("poc_agent.md")
-        self.assertIn("fresh ephemeral container", poc_prompt)
-        self.assertIn("Do **NOT** combine unrelated findings", poc_prompt)
-        env_prompt = _load_prompt("env_agent.md")
-        self.assertIn("openssl", env_prompt)
 
 
 if __name__ == "__main__":

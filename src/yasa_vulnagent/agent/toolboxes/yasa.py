@@ -176,6 +176,7 @@ class YasaToolbox:
                 "search": query,
                 "max_results": max(1, int(limit)),
                 "detail_level": detail_level if detail_level in {"summary", "full"} else "summary",
+                "max_output_tokens": 3000,
             }
             if kind and kind.strip():
                 args["kind"] = kind.strip()
@@ -184,58 +185,119 @@ class YasaToolbox:
         async def get_function(
             name: str = "",
             file_path: str = "",
-            detail_level: str = "full",
+            detail_level: str = "summary",
             max_results: int = 10,
         ) -> dict[str, Any]:
+            clean_name = name.strip() if name else ""
+            clean_file = file_path.strip().lstrip("./").replace("\\", "/") if file_path else ""
+            req_limit = max(1, int(max_results))
             args: dict[str, Any] = {
-                "detail_level": detail_level if detail_level in {"summary", "full"} else "full",
-                "max_results": max(1, int(max_results)),
+                "detail_level": detail_level if detail_level in {"summary", "full"} else "summary",
+                # Fetch a wider batch when both name and file_path are given because yasa-mcp routes
+                # by name first and ignores file_path; we filter precisely by file_path below.
+                "max_results": max(req_limit, 30) if (clean_name and clean_file) else req_limit,
+                "max_output_tokens": 3000,
             }
-            if name and name.strip():
-                args["name"] = name.strip()
-            if file_path and file_path.strip():
-                args["file_path"] = file_path.strip()
-            return await self._call("get_function", args)
+            if clean_name:
+                args["name"] = clean_name
+            if clean_file:
+                args["file_path"] = clean_file
+            result = await self._call("get_function", args)
+            if clean_name and clean_file and isinstance(result, dict) and isinstance(result.get("results"), list):
+                raw_results = result["results"]
+                filtered = [
+                    item
+                    for item in raw_results
+                    if _matches_file_path(item, clean_file)
+                ][:req_limit]
+                return {
+                    **result,
+                    "results": filtered,
+                    "total_count": len(filtered),
+                    "filtered_file_path": clean_file,
+                }
+            return result
 
         async def get_class_by_name(name: str, include_methods: bool = True, max_results: int = 10) -> dict[str, Any]:
             return await self._call(
                 "get_class_by_name",
-                {"name": name, "include_methods": bool(include_methods), "max_results": max(1, int(max_results))},
+                {
+                    "name": name,
+                    "include_methods": bool(include_methods),
+                    "max_results": max(1, int(max_results)),
+                    "max_output_tokens": 3000,
+                },
             )
 
         async def get_import_by_file(file_path: str, max_results: int = 50) -> dict[str, Any]:
             return await self._call(
                 "get_import_by_file",
-                {"file_path": file_path, "max_results": max(1, int(max_results))},
+                {
+                    "file_path": file_path,
+                    "max_results": max(1, int(max_results)),
+                    "max_output_tokens": 3000,
+                },
             )
 
         async def get_call_graph(name: str, file_path: str = "", depth: int = 3) -> dict[str, Any]:
-            args: dict[str, Any] = {"name": name, "depth": max(1, min(6, int(depth)))}
+            args: dict[str, Any] = {
+                "name": name,
+                "depth": max(1, min(6, int(depth))),
+                "max_output_tokens": 3000,
+            }
             if file_path and file_path.strip():
                 args["file_path"] = file_path.strip()
             return await self._call("get_call_graph", args)
 
         async def get_reference_by_function(name: str, file_path: str = "", max_results: int = 20) -> dict[str, Any]:
-            args: dict[str, Any] = {"name": name, "max_results": max(1, int(max_results))}
+            args: dict[str, Any] = {
+                "name": name,
+                "max_results": max(1, int(max_results)),
+                "max_output_tokens": 3000,
+            }
             if file_path and file_path.strip():
                 args["file_path"] = file_path.strip()
             return await self._call("get_reference_by_function", args)
+
+        async def get_function_by_call(
+            function_call: str,
+            file_path: str = "",
+            line: int = 0,
+            max_results: int = 10,
+        ) -> dict[str, Any]:
+            args: dict[str, Any] = {
+                "function_call": function_call.strip(),
+                "max_results": max(1, int(max_results)),
+                "max_output_tokens": 3000,
+            }
+            if file_path and file_path.strip():
+                args["file_path"] = file_path.strip()
+            if line and int(line) > 0:
+                args["line"] = int(line)
+            return await self._call("get_function_by_call", args)
 
         return [
             StructuredTool.from_function(
                 coroutine=search_symbol,
                 name="search_symbol",
-                description="Search indexed functions, classes, and symbols using YASA code graph.",
+                description=(
+                    "Search indexed functions, classes, and symbols across the repository via YASA code graph "
+                    "(prefer over search_text when locating definitions)."
+                ),
             ),
             StructuredTool.from_function(
                 coroutine=get_function,
                 name="get_function",
-                description="Look up a function definition by name or file_path via YASA.",
+                description=(
+                    "Query function definitions via YASA (default detail_level='summary' returns names + line ranges). "
+                    "Pass file_path alone to list all functions/line ranges in a large file instead of paging with read_file; "
+                    "pass name (optionally with file_path) to locate a specific function."
+                ),
             ),
             StructuredTool.from_function(
                 coroutine=get_class_by_name,
                 name="get_class_by_name",
-                description="Look up a class definition and its methods via YASA.",
+                description="Look up a class definition and its method index via YASA code graph.",
             ),
             StructuredTool.from_function(
                 coroutine=get_import_by_file,
@@ -245,11 +307,29 @@ class YasaToolbox:
             StructuredTool.from_function(
                 coroutine=get_call_graph,
                 name="get_call_graph",
-                description="Trace outbound call graph from a function up to depth hops via YASA.",
+                description="Trace outbound call graph (callees up to depth hops) from a function via YASA.",
             ),
             StructuredTool.from_function(
                 coroutine=get_reference_by_function,
                 name="get_reference_by_function",
-                description="Find callers and references to a function across the repository via YASA.",
+                description=(
+                    "Find all callers and call-site line numbers of a function across the repository via YASA "
+                    "(prefer over search_text when tracing sink-to-source callers)."
+                ),
+            ),
+            StructuredTool.from_function(
+                coroutine=get_function_by_call,
+                name="get_function_by_call",
+                description="Resolve a call expression at a call site (function_call + optional file_path/line) to its callee definition via YASA.",
             ),
         ]
+
+
+def _matches_file_path(item: Any, target_file: str) -> bool:
+    if not isinstance(item, dict):
+        return False
+    loc = item.get("location") if isinstance(item.get("location"), dict) else {}
+    raw = str(item.get("file_path") or loc.get("file_path") or "").strip().lstrip("./").replace("\\", "/")
+    if not raw:
+        return False
+    return raw == target_file or raw.endswith("/" + target_file) or target_file.endswith("/" + raw)

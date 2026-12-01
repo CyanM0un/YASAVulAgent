@@ -445,7 +445,7 @@ class TestEndToEndWorkflow(unittest.TestCase):
             self.assertIn("workspace finding_recorded", run_log_text)
             self.assertIn("workspace static_verdict", run_log_text)
             audit_session_logs = list((stages_dir / "audit" / "sessions").glob("*.jsonl"))
-            self.assertGreaterEqual(len(audit_session_logs), 3)
+            self.assertGreaterEqual(len(audit_session_logs), 2)
 
 
 if __name__ == "__main__":

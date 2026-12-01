@@ -230,7 +230,7 @@ class FsToolbox:
                         return {"query": query, "hits": hits, "truncated": True}
         return {"query": query, "hits": hits, "truncated": scan_truncated}
 
-    def read_file(self, path: str, start_line: int = 1, end_line: int = 160) -> dict[str, Any]:
+    def read_file(self, path: str, start_line: int = 1, end_line: int = 120) -> dict[str, Any]:
         target = self._resolve(path)
         if target is None or not target.is_file():
             return {"error": f"file not found: {path}"}
@@ -251,7 +251,7 @@ class FsToolbox:
                 "text": "",
             }
         s = min(total, max(1, int(start_line)))
-        requested_end = min(total, max(s, int(end_line)), s + 249)
+        requested_end = min(total, max(s, int(end_line)), s + 149)
         rendered_lines: list[str] = []
         char_count = 0
         actual_end = s - 1
@@ -324,11 +324,17 @@ class FsToolbox:
             StructuredTool.from_function(
                 func=self.search_text,
                 name="search_text",
-                description="Search repository source files for a literal string or regex pattern.",
+                description=(
+                    "Search repository source files for a literal string or regex pattern "
+                    "(for function definitions or callers, prefer YASA search_symbol / get_reference_by_function)."
+                ),
             ),
             StructuredTool.from_function(
                 func=self.read_file,
                 name="read_file",
-                description="Read line-numbered source lines [start_line, end_line] from a repository file.",
+                description=(
+                    "Read a targeted line-numbered slice [start_line, end_line] (max 150 lines) from a file. "
+                    "For large files (>500 lines), call YASA get_function(file_path=..., detail_level='summary') first to locate exact line ranges."
+                ),
             ),
         ]
