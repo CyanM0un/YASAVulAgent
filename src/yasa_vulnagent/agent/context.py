@@ -221,13 +221,38 @@ class ContextManager:
         return units[:split_idx], kept
 
 
+def extract_message_tool_call_ids(message: Any) -> list[str]:
+    """Collect all tool_call IDs declared on an assistant message, including invalid/raw calls."""
+    ids: list[str] = []
+    seen: set[str] = set()
+    for attr in ("tool_calls", "invalid_tool_calls"):
+        for call in getattr(message, attr, None) or []:
+            if isinstance(call, dict):
+                cid = str(call.get("id") or call.get("name") or "").strip()
+            else:
+                cid = str(getattr(call, "id", "") or getattr(call, "name", "") or "").strip()
+            if cid and cid not in seen:
+                seen.add(cid)
+                ids.append(cid)
+    additional = getattr(message, "additional_kwargs", None)
+    if isinstance(additional, dict):
+        for raw_call in additional.get("tool_calls") or []:
+            if isinstance(raw_call, dict):
+                fn = raw_call.get("function") or {}
+                cid = str(raw_call.get("id") or (fn.get("name") if isinstance(fn, dict) else "") or "").strip()
+                if cid and cid not in seen:
+                    seen.add(cid)
+                    ids.append(cid)
+    return ids
+
+
 def assert_valid_pairing(messages: list[Any]) -> None:
     """Raise when a tool message has no matching assistant tool call (or vice versa)."""
     pending: set[str] = set()
     for message in messages:
-        calls = getattr(message, "tool_calls", None) or []
-        if calls:
-            pending.update(str(call.get("id", "")) for call in calls)
+        call_ids = extract_message_tool_call_ids(message)
+        if call_ids:
+            pending.update(call_ids)
             continue
         if _is_tool_message(message):
             call_id = str(getattr(message, "tool_call_id", ""))
@@ -288,8 +313,8 @@ def _group_units(messages: list[Any]) -> list[list[Any]]:
     index = 0
     while index < len(messages):
         msg = messages[index]
-        calls = getattr(msg, "tool_calls", None) or []
-        if calls:
+        call_ids = extract_message_tool_call_ids(msg)
+        if call_ids:
             unit = [msg]
             index += 1
             while index < len(messages) and _is_tool_message(messages[index]):

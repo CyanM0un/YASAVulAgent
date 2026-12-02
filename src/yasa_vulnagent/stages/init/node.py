@@ -25,6 +25,7 @@ from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
 from ..common import load_stage_prompt, record_stage, workspace_path
 from .cwe.node import run as run_cwe
+from .primitives import compact_primitives_summary, scan_security_primitives
 from .scanner import scan_candidate_documents, scan_repo_profile, scan_security_commits
 from .yasa.node import run as run_yasa
 
@@ -61,11 +62,13 @@ def run_stage(
     candidate_docs = scan_candidate_documents(repository, limit=40)
     candidate_commits = scan_security_commits(repository, limit=25)
     repo_profile = scan_repo_profile(repository)
+    security_primitives = scan_security_primitives(repository)
     atomic_write_json(artifact_dir / "candidates.json", {
         "repo_profile": repo_profile,
         "documents": candidate_docs,
         "security_commits": candidate_commits,
     })
+    atomic_write_json(artifact_dir / "primitives.json", security_primitives)
 
     usage = context.usage or UsageRecorder(
         settings.usage_price_table,
@@ -76,6 +79,7 @@ def run_stage(
     workspace = WorkspaceStore(workspace_path(working_state))
     try:
         workspace.set_kv("repo_profile", repo_profile)
+        workspace.set_kv("security_primitives", compact_primitives_summary(security_primitives))
         overview_md, status, message, session_snap = run_coroutine(
             _run_init_agent(
                 repository=repository,
@@ -187,9 +191,17 @@ async def _run_init_agent(
         key_risks: list[str] | None = None,
     ) -> dict[str, Any]:
         finished["overview_markdown"] = overview_markdown.strip()
-        finished["tech_stack"] = tech_stack
-        finished["auth_summary"] = auth_summary
-        finished["key_risks"] = list(key_risks or [])
+        finished["tech_stack"] = str(tech_stack or "").strip()
+        finished["auth_summary"] = str(auth_summary or "").strip()
+        finished["key_risks"] = [str(r).strip() for r in (key_risks or []) if str(r).strip()][:15]
+        workspace.set_kv(
+            "init_brief",
+            {
+                "tech_stack": finished["tech_stack"],
+                "auth_summary": finished["auth_summary"],
+                "key_risks": finished["key_risks"],
+            },
+        )
         return {"status": "ok", "overview_chars": len(finished["overview_markdown"])}
 
     stage_tools = [

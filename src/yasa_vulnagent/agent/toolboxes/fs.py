@@ -34,7 +34,11 @@ _IGNORED_DIRS = frozenset(
 )
 _MAX_FILE_BYTES = 2 * 1024 * 1024
 _MAX_SCAN_FILES = 3_000
-_REF_PATTERN = re.compile(r"^(?:source:)?([^:#]+?)(?::(\d+)(?:-(\d+))?)?$")
+_REF_PREFIX_RE = r"(?:(?:source|sink|entry|caller|auth|auth-check|guard|config):)?"
+_REF_WITH_LINES_PATTERN = re.compile(
+    rf"^{_REF_PREFIX_RE}([^:#]+?):(\d+)(?:-(\d+))?(?:[\s,;].*)?$"
+)
+_REF_PATH_ONLY_PATTERN = re.compile(rf"^{_REF_PREFIX_RE}([^:#\s]+?)(?:\s+\(.*\))?$")
 
 
 class ReadCache:
@@ -73,10 +77,14 @@ def normalize_evidence_ref(repository: Path, ref: str) -> tuple[str | None, str 
     text = str(ref or "").strip()
     if not text:
         return None, "empty evidence reference"
-    match = _REF_PATTERN.match(text)
-    if not match:
-        return None, f"unparseable evidence reference: {text}"
-    rel_raw, start_s, end_s = match.group(1).strip(), match.group(2), match.group(3)
+    match = _REF_WITH_LINES_PATTERN.match(text)
+    if match:
+        rel_raw, start_s, end_s = match.group(1).strip(), match.group(2), match.group(3)
+    else:
+        path_match = _REF_PATH_ONLY_PATTERN.match(text)
+        if not path_match:
+            return None, f"unparseable evidence reference: {text}"
+        rel_raw, start_s, end_s = path_match.group(1).strip(), None, None
     if Path(rel_raw).is_absolute():
         return None, f"path outside repository: {rel_raw}"
     rel_clean = rel_raw

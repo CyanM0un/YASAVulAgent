@@ -15,7 +15,7 @@ from langchain_core.tools import StructuredTool
 
 from .artifacts import ToolResultStore
 from .budget import BudgetStop, TaskBudget
-from .context import ContextManager, SummarizerFn
+from .context import ContextManager, SummarizerFn, extract_message_tool_call_ids
 from .retry import RetryPolicy
 from .tokens import TokenCounter
 from .tools import parse_arguments, render_result
@@ -121,6 +121,7 @@ async def run_tool_loop_async(
     stop_tools: Iterable[str] = (),
     require_stop_tool: bool = False,
     event_sink: Callable[[dict[str, Any]], None] | None = None,
+    progress_out: dict[str, int] | None = None,
 ) -> AgentResult:
     """Run one turn of a tool-calling loop, optionally continuing an existing session."""
     from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
@@ -156,7 +157,9 @@ async def run_tool_loop_async(
     else:
         messages = [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
 
-    counters = {"tool_calls": 0, "retries": 0, "compactions": 0, "rounds": 0}
+    counters = progress_out if progress_out is not None else {"tool_calls": 0, "retries": 0, "compactions": 0, "rounds": 0}
+    for _k in ("tool_calls", "retries", "compactions", "rounds"):
+        counters.setdefault(_k, 0)
     receipts: list[dict[str, Any]] = []
     call_records: list[dict[str, Any]] = []
     last_text = ""
@@ -238,6 +241,7 @@ async def run_tool_loop_async(
                 },
             )
 
+        repair_pending_tool_calls(messages, reason="protocol_repair")
         estimated = counter.count_messages(messages)
         before = getattr(budget, "model_calls", 0)
         call_started = time.monotonic()
@@ -285,10 +289,20 @@ async def run_tool_loop_async(
         if text.strip():
             last_text = text
         calls = list(getattr(response, "tool_calls", []) or [])
+        invalid_calls = list(getattr(response, "invalid_tool_calls", []) or [])
+        all_declared_ids = extract_message_tool_call_ids(response)
+        valid_call_ids = {str(c.get("id") or c.get("name") or "") for c in calls}
+        missing_raw_ids = [cid for cid in all_declared_ids if cid not in valid_call_ids]
         last_tool_calls = len(calls)
 
         tool_names_str = (
-            ",".join(" ".join(str(c.get("name") or "").split())[:64] for c in calls) if calls else "none"
+            ",".join(" ".join(str(c.get("name") or "").split())[:64] for c in calls)
+            if calls
+            else (
+                "invalid:" + ",".join(str(c.get("name") or "unknown")[:32] for c in invalid_calls)
+                if invalid_calls
+                else "none"
+            )
         )
         cache_pct = (
             (usage_details["cached_prompt_tokens"] / usage_details["prompt_tokens"] * 100.0)
@@ -307,6 +321,35 @@ async def run_tool_loop_async(
             tool_names_str,
             call_elapsed,
         )
+
+        if not calls and (invalid_calls or missing_raw_ids):
+            invalid_results = _append_invalid_tool_results(
+                invalid_calls=invalid_calls,
+                missing_ids=missing_raw_ids,
+                messages=messages,
+            )
+            logger.warning(
+                "agent invalid_tool_calls session=%s stage=%s round=%s count=%s",
+                session_id or task_id,
+                stage,
+                round_index,
+                len(invalid_results),
+            )
+            _emit_round(
+                event_sink,
+                session_id=session_id or task_id,
+                stage=stage,
+                task_id=task_id,
+                round_index=round_index,
+                elapsed=call_elapsed,
+                usage_details=usage_details,
+                text=text,
+                reasoning_text=reasoning_text,
+                tool_results=invalid_results,
+            )
+            if round_index >= max_rounds:
+                return await _exhaust("round_limit")
+            continue
 
         if not calls:
             _emit_round(
@@ -476,6 +519,20 @@ async def run_tool_loop_async(
             messages=messages,
             stop_tool_set=stop_tool_set,
         )
+        if invalid_calls or missing_raw_ids:
+            extra_invalid = _append_invalid_tool_results(
+                invalid_calls=invalid_calls,
+                missing_ids=missing_raw_ids,
+                messages=messages,
+            )
+            round_tool_results.extend(extra_invalid)
+            logger.warning(
+                "agent invalid_tool_calls_with_valid session=%s stage=%s round=%s invalid_count=%s",
+                session_id or task_id,
+                stage,
+                round_index,
+                len(extra_invalid),
+            )
         _emit_round(
             event_sink,
             session_id=session_id or task_id,
@@ -551,21 +608,83 @@ async def run_tool_loop_async(
     return await _exhaust("round_limit")
 
 
+def _append_invalid_tool_results(
+    *,
+    invalid_calls: list[dict[str, Any]],
+    missing_ids: list[str],
+    messages: list[Any],
+) -> list[dict[str, Any]]:
+    """Emit structured error ToolMessages for malformed/unparsed assistant tool calls."""
+    from langchain_core.messages import ToolMessage
+
+    emitted_ids: set[str] = set()
+    round_results: list[dict[str, Any]] = []
+    for call in invalid_calls:
+        cid = str(call.get("id") or call.get("name") or "").strip()
+        if not cid or cid in emitted_ids:
+            continue
+        emitted_ids.add(cid)
+        name = str(call.get("name") or "unknown")
+        err = str(call.get("error") or "malformed JSON arguments")
+        payload = json.dumps(
+            {
+                "status": "error",
+                "error": f"invalid tool call arguments for {name}: {err}. Retry with valid JSON.",
+            },
+            ensure_ascii=False,
+        )
+        messages.append(ToolMessage(content=payload, tool_call_id=cid))
+        round_results.append(
+            {"tool": name, "call_id": cid, "receipt": {"tool": name, "status": "error"}, "result_preview": payload}
+        )
+    for cid in missing_ids:
+        if not cid or cid in emitted_ids:
+            continue
+        emitted_ids.add(cid)
+        payload = json.dumps(
+            {"status": "error", "error": "unparsed tool call arguments; retry with valid JSON."},
+            ensure_ascii=False,
+        )
+        messages.append(ToolMessage(content=payload, tool_call_id=cid))
+        round_results.append(
+            {"tool": "unknown", "call_id": cid, "receipt": {"tool": "unknown", "status": "error"}, "result_preview": payload}
+        )
+    return round_results
+
+
 def repair_pending_tool_calls(messages: list[Any], *, reason: str = "interrupted") -> None:
-    """Append synthetic ToolMessages for any dangling assistant tool_calls."""
+    """Ensure every assistant tool_call (including invalid/raw ones) is followed by a matching ToolMessage."""
     from langchain_core.messages import ToolMessage
 
     if not messages:
         return
-    last = messages[-1]
-    calls = getattr(last, "tool_calls", None) or []
-    for call in calls:
-        messages.append(
-            ToolMessage(
-                content=json.dumps({"status": "skipped", "error": f"tool call skipped: {reason}"}),
-                tool_call_id=str(call.get("id") or call.get("name") or "unknown"),
-            )
-        )
+    repaired: list[Any] = []
+    idx = 0
+    changed = False
+    while idx < len(messages):
+        msg = messages[idx]
+        declared_ids = extract_message_tool_call_ids(msg)
+        repaired.append(msg)
+        idx += 1
+        if not declared_ids:
+            continue
+        responded: set[str] = set()
+        while idx < len(messages) and getattr(messages[idx], "type", "") == "tool":
+            tmsg = messages[idx]
+            responded.add(str(getattr(tmsg, "tool_call_id", "")))
+            repaired.append(tmsg)
+            idx += 1
+        for cid in declared_ids:
+            if cid not in responded:
+                changed = True
+                repaired.append(
+                    ToolMessage(
+                        content=json.dumps({"status": "skipped", "error": f"tool call skipped: {reason}"}),
+                        tool_call_id=cid,
+                    )
+                )
+    if changed:
+        messages[:] = repaired
 
 
 def _make_result(

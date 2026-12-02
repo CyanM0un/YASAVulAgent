@@ -160,42 +160,6 @@
       "reference_urls": [
         "https://github.com/traccar/traccar/security/advisories/GHSA-jx5h-fxhc-cc9w"
       ]
-    },
-    {
-      "cve_id": "CVE-2026-25649",
-      "ghsa_id": "GHSA-ccc7-4r59-4pp7",
-      "published_at": "2026-02-22",
-      "title": "Authorization Code Theft via Open Redirect in OIDC Provider Endpoints",
-      "severity": "high",
-      "cwe_ids": [
-        "CWE-352",
-        "CWE-601"
-      ],
-      "yasa_category": "network_protocol_boundaries",
-      "vuln_group": "logic_auth",
-      "affected_range": ">= 6.7.0, < 6.15.0",
-      "fixed_version": "6.15.0",
-      "fix_commits": [
-        "187720cf5fdb1b0a72fce854060ee6a01d75b7fe"
-      ],
-      "vulnerable_locations": [
-        {
-          "file_path": "src/main/java/org/traccar/web/WellKnownServlet.java",
-          "functions": [
-            "WellKnownServlet"
-          ],
-          "line_ranges": [
-            [
-              46,
-              54
-            ]
-          ]
-        }
-      ],
-      "root_cause": "Authenticated users can steal OAuth 2.0 authorization codes by exploiting an open redirect vulnerability in two OIDC-related endpoints. The `redirect_uri` parameter is not validated against a whitelist, allowing attackers to redirect authorization codes to attacker-controlled URL",
-      "reference_urls": [
-        "https://github.com/traccar/traccar/security/advisories/GHSA-ccc7-4r59-4pp7"
-      ]
     }
   ]
 }

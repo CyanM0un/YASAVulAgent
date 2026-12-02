@@ -156,6 +156,7 @@ class AgentSession:
                     "prompt": user_prompt,
                 }
             )
+            turn_progress: dict[str, int] = {"tool_calls": 0, "retries": 0, "compactions": 0, "rounds": 0}
             try:
                 result = await run_tool_loop_async(
                     self.model,
@@ -184,9 +185,13 @@ class AgentSession:
                     stop_tools=self.stop_tools,
                     require_stop_tool=self.require_stop_tool,
                     event_sink=self._emit_event,
+                    progress_out=turn_progress,
                 )
             except Exception as exc:
                 repair_pending_tool_calls(self.messages, reason="error")
+                self.total_rounds += int(turn_progress.get("rounds", 0))
+                self.total_tool_calls += int(turn_progress.get("tool_calls", 0))
+                self.total_compactions += int(turn_progress.get("compactions", 0))
                 self.status = "failed"
                 self._emit_event(
                     {

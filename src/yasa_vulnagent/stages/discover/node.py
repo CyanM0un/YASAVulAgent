@@ -204,15 +204,21 @@ async def _run_discover_async(
             ),
         ]
         if include_finish_stage:
-            def finish_discover(summary: str) -> dict[str, Any]:
+            def finish_discover(summary: str, security_brief: str = "") -> dict[str, Any]:
                 finished["summary"] = summary.strip()
+                if security_brief and security_brief.strip():
+                    finished["security_brief"] = security_brief.strip()[:4000]
                 return {"status": "ok", "entry_count": len(workspace.list_entries())}
 
             tools.append(
                 StructuredTool.from_function(
                     func=finish_discover,
                     name="finish_discover",
-                    description="Finalize the discover stage after subagents finish and coverage is verified.",
+                    description=(
+                        "Finalize the discover stage after subagents finish and coverage is verified. "
+                        "Optionally pass `security_brief` summarizing global auth/middleware chain, "
+                        "core permission/storage/sanitizer helpers, and threat-model boundaries for audit."
+                    ),
                 )
             )
         else:
@@ -319,19 +325,23 @@ async def _run_discover_async(
         if not isinstance(repo_profile, dict) or not repo_profile:
             repo_profile = scan_repo_profile(repository)
             workspace.set_kv("repo_profile", repo_profile)
+        init_brief = workspace.get_kv("init_brief") or {}
+        security_primitives = workspace.get_kv("security_primitives") or {}
         top_listing = FsToolbox(repository, cache=read_cache).list_directory(".", max_entries=60)
         prompt = json.dumps(
             {
                 "repository": str(repository),
                 "repo_profile": repo_profile,
+                "init_brief": init_brief,
+                "security_primitives": security_primitives,
                 "top_level": top_listing,
                 "overview_excerpt": overview[:6000],
                 "existing_entries": len(workspace.list_entries()),
                 "instruction": (
-                    "Map all four attack-surface quadrants (HTTP/AJAX/RPC including split dispatcher sub-actions, "
-                    "realtime events/broadcast/notifications, background jobs/commands/consumers, and second-order "
-                    "persisted sinks) by spawning 2-4 broad subsystem DiscoverWorkers, waiting for them, recording "
-                    "structured coverage/gaps, and calling finish_discover."
+                    "Map all four attack-surface quadrants (synchronous HTTP/RPC/protocol handlers including "
+                    "multi-action dispatchers, realtime/event/socket channels, background jobs/CLI/inbound consumers, "
+                    "and second-order persisted sinks) by spawning 2-4 broad subsystem DiscoverWorkers, waiting for them, "
+                    "recording structured coverage/gaps, and calling finish_discover(summary=..., security_brief=...)."
                 ),
             },
             ensure_ascii=False,
@@ -349,6 +359,12 @@ async def _run_discover_async(
         )
         await coordinator.wait()
         workspace.upsert_session(root_session.snapshot())
+
+    security_brief = str(finished.get("security_brief") or "").strip()
+    if not security_brief:
+        security_brief = _synthesize_security_brief(workspace)
+    if security_brief:
+        workspace.set_kv("security_brief", security_brief[:4000])
 
     summary = finished.get("summary") or result.content.strip() or "discover completed"
     agents = coordinator.list_agents()
@@ -372,3 +388,27 @@ async def _run_discover_async(
         summary if not gaps else f"{summary}\nGaps: {'; '.join(gaps)}",
         agents,
     )
+
+
+def _synthesize_security_brief(workspace: WorkspaceStore) -> str:
+    """Deterministically build a compact shared Security Architecture Brief from init/discover notes."""
+    parts: list[str] = []
+    init_brief = workspace.get_kv("init_brief")
+    if isinstance(init_brief, dict):
+        if init_brief.get("tech_stack"):
+            parts.append(f"Tech Stack: {init_brief['tech_stack']}")
+        if init_brief.get("auth_summary"):
+            parts.append(f"Auth/Authz Summary: {init_brief['auth_summary']}")
+        if init_brief.get("key_risks"):
+            parts.append("Key Risks: " + "; ".join(str(x) for x in init_brief["key_risks"][:8]))
+    notes = [
+        *workspace.list_notes(stage="init", limit=6),
+        *workspace.list_notes(stage="discover", limit=10),
+    ]
+    for note in notes:
+        content = str(note.get("content") or "").strip()
+        if not content:
+            continue
+        scope = str(note.get("scope") or note.get("key") or "note").strip()
+        parts.append(f"[{scope}] {content[:500]}")
+    return "\n\n".join(parts)[:4000]

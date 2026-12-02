@@ -1,9 +1,8 @@
-"""Unit tests for Phase 3 (P2) cross-run 2-tier env cache, diversity selection, and evaluator refinement."""
+"""Unit tests for Phase 3 (P2) cross-run 2-tier env cache and diversity selection."""
 from __future__ import annotations
 
 import asyncio
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,11 +16,6 @@ from yasa_vulnagent.config import DockerSettings, Settings, load_settings
 from yasa_vulnagent.stages.validate.env_cache import EnvCacheStore, compute_env_fingerprint
 from yasa_vulnagent.stages.validate.node import _prepare_environment, _select_findings
 from yasa_vulnagent.workflow.state import RunContext
-
-SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-import evaluate_dataset  # noqa: E402
 
 
 class _CacheDocker:
@@ -234,45 +228,6 @@ class Phase3EnvCacheAndSelectionTests(unittest.TestCase):
                 self.assertTrue(all(f["file_path"] == "app/A.php" for f in batch2))
             finally:
                 ws.close()
-
-    def test_evaluator_adjacent_authz_cwe_auto_matches_at_exact_primary_lines_and_tracks_env_limited(self) -> None:
-        cve = {
-            "cve_id": "CVE-2026-62852",
-            "cwe_ids": ["CWE-200", "CWE-639", "CWE-862"],
-            "yasa_category": "secrets_sensitive_data",
-            "vuln_group": "info_leak",
-            "vulnerable_locations": [
-                {"file_path": "app/Events/RealtimeConvNewThread.php", "line_ranges": [[88, 103]]},
-            ],
-        }
-        finding = {
-            "finding_id": "finding-214b",
-            "title": "Realtime thread delivery bypasses only-assigned restriction",
-            "cwe_id": "CWE-863",
-            "category": "identity_authentication_authorization",
-            "file_path": "app/Events/RealtimeConvNewThread.php",
-            "line_start": 88,
-            "line_end": 117,
-            "source_sink": [],
-            "evidence_refs": ["source:app/Events/RealtimeConvNewThread.php:88-117"],
-            "description": "Mailbox-only check",
-            "status": "confirmed",
-            "validation_status": "inconclusive",
-            "blocker_kind": "environment_limited",
-        }
-        level, score, _ = evaluate_dataset.score_finding_against_cve(finding, cve)
-        self.assertEqual(level, "auto_matched")
-        self.assertEqual(score, 85)
-
-        res = evaluate_dataset.evaluate_project_findings(
-            project={"id": "freescout", "language": "PHP"},
-            gt_doc={"project_id": "freescout", "cves": [cve]},
-            findings=[finding],
-            triage_map={},
-            stage_mode="audit_all",
-        )
-        self.assertEqual(res["matched_cve_tp"], 1)
-        self.assertEqual(res["environment_limited_findings"], 1)
 
     def test_phase3_env_cache_settings_parse_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

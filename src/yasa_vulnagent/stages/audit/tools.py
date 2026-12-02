@@ -18,7 +18,113 @@ from .categories import load_category_manifest
 @lru_cache(maxsize=1)
 def _raw_category_details() -> dict[str, Any]:
     path = files("yasa_vulnagent.stages.audit").joinpath("category_details.json")
-    return json.loads(path.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and isinstance(raw.get("categories"), dict):
+        return dict(raw["categories"])
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+_CATEGORY_ALIASES: dict[str, str] = {
+    "auth": "identity_authentication_authorization",
+    "authentication": "identity_authentication_authorization",
+    "authorization": "identity_authentication_authorization",
+    "auth_bypass": "identity_authentication_authorization",
+    "broken_authentication": "identity_authentication_authorization",
+    "broken_access_control": "identity_authentication_authorization",
+    "access_control": "identity_authentication_authorization",
+    "idor": "identity_authentication_authorization",
+    "csrf": "identity_authentication_authorization",
+    "privilege_escalation": "identity_authentication_authorization",
+    "session": "identity_authentication_authorization",
+    "injection": "injection_interpretation",
+    "sqli": "injection_interpretation",
+    "sql_injection": "injection_interpretation",
+    "xss": "injection_interpretation",
+    "stored_xss": "injection_interpretation",
+    "reflected_xss": "injection_interpretation",
+    "dom_xss": "injection_interpretation",
+    "cross_site_scripting": "injection_interpretation",
+    "improper_neutralization": "injection_interpretation",
+    "improper_output_encoding": "injection_interpretation",
+    "command_injection": "injection_interpretation",
+    "ssti": "injection_interpretation",
+    "crlf": "injection_interpretation",
+    "path_traversal": "files_paths_archives_uploads",
+    "file_upload": "files_paths_archives_uploads",
+    "directory_traversal": "files_paths_archives_uploads",
+    "arbitrary_file_read": "files_paths_archives_uploads",
+    "arbitrary_file_write": "files_paths_archives_uploads",
+    "ssrf": "network_protocol_boundaries",
+    "server_side_request_forgery": "network_protocol_boundaries",
+    "cors": "network_protocol_boundaries",
+    "open_redirect": "network_protocol_boundaries",
+    "deserialization": "parsing_deserialization_representation",
+    "xxe": "parsing_deserialization_representation",
+    "input_validation": "parsing_deserialization_representation",
+    "improper_input_validation": "parsing_deserialization_representation",
+    "info_disclosure": "secrets_sensitive_data",
+    "information_disclosure": "secrets_sensitive_data",
+    "sensitive_data_exposure": "secrets_sensitive_data",
+    "sensitive_information_exposure": "secrets_sensitive_data",
+    "error_handling": "secrets_sensitive_data",
+    "logging": "secrets_sensitive_data",
+    "logging_and_monitoring_failures": "secrets_sensitive_data",
+    "business_logic": "state_workflow_business_logic",
+    "mass_assignment": "state_workflow_business_logic",
+    "race_condition": "state_workflow_business_logic",
+    "integrity": "state_workflow_business_logic",
+    "dos": "resource_exhaustion_availability",
+    "denial_of_service": "resource_exhaustion_availability",
+    "resource_exhaustion": "resource_exhaustion_availability",
+    "resource_management": "resource_exhaustion_availability",
+    "availability": "resource_exhaustion_availability",
+    "security_misconfiguration": "configuration_dependency_supply_chain",
+    "supply_chain": "configuration_dependency_supply_chain",
+    "misconfiguration": "configuration_dependency_supply_chain",
+    "memory_safety": "native_binary_unsafe_memory",
+    "buffer_overflow": "native_binary_unsafe_memory",
+}
+
+
+@lru_cache(maxsize=1)
+def _cwe_to_category() -> dict[int, str]:
+    mapping: dict[int, str] = {}
+    for cat_id, detail in _raw_category_details().items():
+        if not isinstance(detail, dict):
+            continue
+        for cwe in detail.get("cwe_ids") or []:
+            try:
+                num = int(cwe)
+            except (TypeError, ValueError):
+                continue
+            mapping.setdefault(num, cat_id)
+    return mapping
+
+
+def normalize_finding_category(raw_category: str, cwe_id: str = "") -> str:
+    """Normalize free-text category strings into canonical categories.json IDs."""
+    valid_ids = {cat.id for cat in load_category_manifest().categories}
+    cleaned = str(raw_category or "").strip()
+    if cleaned in valid_ids:
+        return cleaned
+    slug = "_".join(
+        part
+        for part in cleaned.lower().replace("-", "_").replace("/", " ").replace("&", " ").split()
+        if part
+    )
+    if slug in valid_ids:
+        return slug
+    if slug in _CATEGORY_ALIASES:
+        return _CATEGORY_ALIASES[slug]
+    for alias, target in _CATEGORY_ALIASES.items():
+        if alias in slug:
+            return target
+    digits = "".join(ch for ch in str(cwe_id or "") if ch.isdigit())
+    if digits:
+        by_cwe = _cwe_to_category().get(int(digits))
+        if by_cwe:
+            return by_cwe
+    return "open_exploration"
 
 
 def catalog_tools() -> list[StructuredTool]:
@@ -197,7 +303,7 @@ def specialist_tools(
         saved = workspace.record_finding(
             title=title.strip()[:200],
             cwe_id=cwe_id.strip(),
-            category=category.strip(),
+            category=normalize_finding_category(category, cwe_id),
             severity=sev,
             file_path=clean_file,
             line_start=max(1, int(line_start)),
@@ -335,6 +441,7 @@ def verifier_tools(
         rationale: str,
         counterevidence: str = "",
         needs_dynamic_validation: bool = False,
+        duplicate_of: str = "",
     ) -> dict[str, Any]:
         fid = finding_id.strip()
         if allowed_finding_ids is not None and fid not in allowed_finding_ids:
@@ -346,6 +453,7 @@ def verifier_tools(
             rationale=rationale[:3000],
             counterevidence=counterevidence[:2000],
             needs_dynamic_validation=bool(needs_dynamic_validation),
+            duplicate_of=duplicate_of.strip(),
         )
 
     def agent_finish(summary: str) -> dict[str, Any]:

@@ -51,11 +51,14 @@ DEFAULT_VALIDATE_MAX_FINDINGS = 10
 ENV_CACHE_MODES = ("auto", "reuse", "refresh", "off")
 DEFAULT_VALIDATE_ENV_CACHE_MODE = "auto"
 DEFAULT_VALIDATE_ENV_CACHE_DIR = "~/.cache/yasa-vulnagent/env-cache"
+DEFAULT_VALIDATE_RECIPE_DIR = ""
+DEFAULT_VALIDATE_ALLOW_SIDECAR = True
 DEFAULT_VALIDATE_ENV_CACHE_MAX_IMAGES = 10
 DEFAULT_VALIDATE_ENV_CACHE_TTL_DAYS = 30
 DOCKER_CLEANUP_MODES = ("keep", "on_complete", "always")
 DEFAULT_DOCKER_CLEANUP = "keep"
 DEFAULT_REPORT_LANGUAGE = "en"
+DEFAULT_REPORT_ALLOW_STATIC = True
 
 AUDIT_MODES = ("combined", "discover", "history")
 DEFAULT_AUDIT_MODE = "combined"
@@ -96,6 +99,9 @@ class BudgetSettings:
 class InfraSettings:
     yasa_source_path: str = DEFAULT_YASA_SOURCE_PATH
     yasa_bin_path: str = DEFAULT_YASA_BIN_PATH
+    yasa_init_timeout: int = DEFAULT_YASA_INIT_TIMEOUT
+    yasa_status_timeout: int = DEFAULT_YASA_STATUS_TIMEOUT
+    yasa_mcp_timeout: int = DEFAULT_YASA_MCP_TIMEOUT
     cwe_archive_path: str = DEFAULT_CWE_ARCHIVE_PATH
     command_timeout: int = DEFAULT_COMMAND_TIMEOUT
 
@@ -117,6 +123,8 @@ class DockerSettings:
     max_validate_findings: int = DEFAULT_VALIDATE_MAX_FINDINGS
     env_cache_mode: str = DEFAULT_VALIDATE_ENV_CACHE_MODE
     env_cache_dir: str = DEFAULT_VALIDATE_ENV_CACHE_DIR
+    recipe_dir: str = DEFAULT_VALIDATE_RECIPE_DIR
+    allow_sidecar: bool = DEFAULT_VALIDATE_ALLOW_SIDECAR
     env_cache_max_images: int = DEFAULT_VALIDATE_ENV_CACHE_MAX_IMAGES
     env_cache_ttl_days: int = DEFAULT_VALIDATE_ENV_CACHE_TTL_DAYS
 
@@ -133,6 +141,7 @@ class Settings:
     infra: InfraSettings = field(default_factory=InfraSettings)
     docker: DockerSettings = field(default_factory=DockerSettings)
     report_language: str = DEFAULT_REPORT_LANGUAGE
+    report_allow_static: bool = DEFAULT_REPORT_ALLOW_STATIC
     audit_mode: str = DEFAULT_AUDIT_MODE
 
     # Convenience flat accessors for shared helpers (model.py, yasa, cwe, etc.)
@@ -189,6 +198,9 @@ class Settings:
         data["cwe_archive_path"] = self.infra.cwe_archive_path
         data["yasa_source_path"] = self.infra.yasa_source_path
         data["yasa_bin_path"] = self.infra.yasa_bin_path
+        data["yasa_init_timeout"] = self.infra.yasa_init_timeout
+        data["yasa_status_timeout"] = self.infra.yasa_status_timeout
+        data["yasa_mcp_timeout"] = self.infra.yasa_mcp_timeout
         data["model"] = self.llm.model
         data["base_url"] = self.llm.base_url
         return data
@@ -395,6 +407,9 @@ def load_settings(
         infra=InfraSettings(
             yasa_source_path=get("YASA_SOURCE_PATH", DEFAULT_YASA_SOURCE_PATH),
             yasa_bin_path=get("YASA_BIN_PATH", DEFAULT_YASA_BIN_PATH),
+            yasa_init_timeout=_positive_int(merged, "YASA_INIT_TIMEOUT", DEFAULT_YASA_INIT_TIMEOUT),
+            yasa_status_timeout=_positive_int(merged, "YASA_STATUS_TIMEOUT", DEFAULT_YASA_STATUS_TIMEOUT),
+            yasa_mcp_timeout=_positive_int(merged, "YASA_MCP_TIMEOUT", DEFAULT_YASA_MCP_TIMEOUT),
             cwe_archive_path=get("CWE_ARCHIVE_PATH", DEFAULT_CWE_ARCHIVE_PATH),
             command_timeout=_positive_int(merged, "COMMAND_TIMEOUT", DEFAULT_COMMAND_TIMEOUT),
         ),
@@ -444,6 +459,11 @@ def load_settings(
                 DEFAULT_VALIDATE_ENV_CACHE_MODE,
             ),
             env_cache_dir=get("VALIDATE_ENV_CACHE_DIR", DEFAULT_VALIDATE_ENV_CACHE_DIR),
+            recipe_dir=get("VALIDATE_RECIPE_DIR", DEFAULT_VALIDATE_RECIPE_DIR),
+            allow_sidecar=(
+                str(merged.get("VALIDATE_ALLOW_SIDECAR", "true")).strip().lower()
+                not in {"0", "false", "no", "off"}
+            ),
             env_cache_max_images=_non_negative_int(
                 merged,
                 "VALIDATE_ENV_CACHE_MAX_IMAGES",
@@ -456,5 +476,9 @@ def load_settings(
             ),
         ),
         report_language=get("REPORT_LANGUAGE", DEFAULT_REPORT_LANGUAGE),
+        report_allow_static=(
+            str(merged.get("REPORT_ALLOW_STATIC", "true")).strip().lower()
+            not in {"0", "false", "no", "off"}
+        ),
         audit_mode=audit_mode,
     )

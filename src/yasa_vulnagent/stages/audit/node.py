@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -30,7 +31,9 @@ from ...observability import trace_node
 from ...storage import utc_now
 from ...workflow.state import RunContext, RunState
 from ..common import NullAsyncContext, load_stage_prompt, record_stage, workspace_path
+from ..init.primitives import compact_primitives_summary, scan_security_primitives
 from ..init.scanner import scan_repo_profile
+from .dedup import plan_verifier_chunks
 from .report_md import render_audit_markdown
 from .tools import covered_audit_targets, specialist_tools, verifier_tools
 
@@ -38,7 +41,25 @@ from .tools import covered_audit_targets, specialist_tools, verifier_tools
 logger = logging.getLogger(__name__)
 
 _DEFAULT_BATCH_SIZE = 10
+_CLI_BATCH_SIZE = 20
 _GAP_BATCH_SIZE = 4
+_VERIFIER_MAX_FINDINGS = 4
+
+
+def _is_cli_only_entry(entry: dict[str, Any]) -> bool:
+    """Identify local-only CLI scripts that should be packed into compact low-budget batches."""
+    if str(entry.get("entry_kind") or "").strip().lower() != "job_command":
+        return False
+    auth_gate = str(entry.get("auth_gate") or "").lower()
+    origin = str(entry.get("input_origin") or "").lower()
+    path = str(entry.get("path") or "").lower()
+    if any(marker in auth_gate or marker in origin for marker in ("cli only", "local cli", "php_sapi", "stdin/argv")):
+        return True
+    if path.startswith(("cli/", "bin/")) and not any(
+        net in origin for net in ("http", "webhook", "email", "mail", "queue", "socket", "mqtt")
+    ):
+        return True
+    return False
 
 
 def _plan_audit_batches(
@@ -46,19 +67,23 @@ def _plan_audit_batches(
     *,
     audit_mode: str,
     repo_profile: dict[str, Any] | None = None,
+    security_primitives: dict[str, Any] | None = None,
     batch_size: int = _DEFAULT_BATCH_SIZE,
 ) -> list[dict[str, Any]]:
-    """Build deterministic, bounded Phase A audit work batches directly from SQLite."""
+    """Build deterministic, risk-tiered, bounded Phase A audit work batches directly from SQLite."""
     cap = max(1, int(batch_size))
     batches: list[dict[str, Any]] = []
     entries = workspace.list_entries(status="confirmed") if audit_mode in {"combined", "discover"} else []
     history = workspace.list_security_history() if audit_mode in {"combined", "history"} else []
     covered = covered_audit_targets(workspace)
 
-    # 1. Entry batches: split oversized files into line-ordered chunks; bin-pack small sibling files.
+    # 1. Risk-tiered entry batches: separate network/persisted entries from local-only CLI scripts.
     pending_entries = [e for e in entries if e["entry_id"] not in covered]
+    primary_entries = [e for e in pending_entries if not _is_cli_only_entry(e)]
+    cli_entries = [e for e in pending_entries if _is_cli_only_entry(e)]
+
     by_path: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for item in pending_entries:
+    for item in primary_entries:
         by_path[item["path"]].append(item)
 
     small_by_mod: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -122,6 +147,35 @@ def _plan_audit_batches(
             }
         )
 
+    # 1b. Pack low-exposure local-only CLI entries into at most 2 compact batches instead of per-file sessions.
+    if cli_entries:
+        cli_sorted = sorted(cli_entries, key=lambda e: (e["path"], int(e.get("line_start") or 0)))
+        cli_cap = max(_CLI_BATCH_SIZE, (len(cli_sorted) + 1) // 2)
+        for idx in range(0, len(cli_sorted), cli_cap):
+            chunk = cli_sorted[idx : idx + cli_cap]
+            part_no = idx // cli_cap + 1
+            batches.append(
+                {
+                    "kind": "cli_internal",
+                    "name": f"cli-internal [{part_no}]",
+                    "scope_paths": list(dict.fromkeys(e["path"] for e in chunk)),
+                    "mandatory_entry_ids": [e["entry_id"] for e in chunk],
+                    "entries": [
+                        {
+                            "entry_id": e["entry_id"],
+                            "entry_kind": e.get("entry_kind", "job_command"),
+                            "entity": e.get("entity", ""),
+                            "location": f"{e['path']}:{e['line_start']}-{e['line_end']}",
+                            "name": e["name"],
+                            "auth_gate": str(e.get("auth_gate") or "")[:140],
+                            "trust_boundary": str(e.get("trust_boundary") or "")[:160],
+                        }
+                        for e in chunk
+                    ],
+                    "authz_matrix": {},
+                }
+            )
+
     # 2. Discover-gap batches: every unread high-risk discover gap becomes an explicit Phase A work item.
     if audit_mode in {"combined", "discover"}:
         covered_low = [t.lower() for t in covered if t] + [
@@ -150,7 +204,7 @@ def _plan_audit_batches(
                 }
             )
 
-    # 3. Dedicated sink-to-source / security-primitives & history pass for multi-file or history audits.
+    # 3. Track B: Cross-cutting security mechanisms + shared sinks / history passes.
     total_files = int((repo_profile or {}).get("total_files") or 0)
     needs_shared_sinks = (
         audit_mode == "history"
@@ -159,22 +213,58 @@ def _plan_audit_batches(
         or total_files >= 10
         or not batches
     )
+    prim = security_primitives if isinstance(security_primitives, dict) else {}
+    prim_families = prim.get("families") if isinstance(prim.get("families"), dict) else {}
     if needs_shared_sinks:
         batches.append(
             {
                 "kind": "shared_sinks",
-                "name": "shared-sinks-and-history",
+                "name": "shared-sinks-and-boundaries",
                 "scope_paths": [],
                 "mandatory_entry_ids": [],
                 "security_history": [
                     {"sha": h["commit_sha"][:10], "category": h["category"], "subject": h["subject"]}
                     for h in history[:15]
                 ],
+                "primitives_focus": {
+                    k: prim_families[k]
+                    for k in ("outbound_http_ssrf", "dynamic_sql_query", "path_archive_ops", "html_template_sinks")
+                    if k in prim_families
+                },
+            }
+        )
+    if prim_families and (total_files >= 10 or len(entries) > cap):
+        batches.append(
+            {
+                "kind": "crosscutting",
+                "name": "crosscutting-headers-auth-crypto",
+                "scope_paths": [],
+                "mandatory_entry_ids": [],
+                "has_security_headers": bool(prim.get("has_security_headers")),
+                "primitives_focus": {
+                    k: prim_families[k]
+                    for k in ("response_headers_csp", "session_auth_lifecycle", "weak_randomness")
+                    if k in prim_families
+                },
             }
         )
 
+    seen_ids: set[str] = set()
     for idx, batch in enumerate(batches, 1):
-        batch["batch_id"] = f"audit-batch-{idx:02d}"
+        kind = str(batch.get("kind") or "batch")
+        if kind in {"entries", "cli_internal"}:
+            seed = "|".join(sorted(batch.get("mandatory_entry_ids") or [])) or str(batch.get("name") or idx)
+        elif kind == "gaps":
+            seed = "|".join(sorted(str(g.get("target") or "") for g in (batch.get("gaps") or []))) or str(idx)
+        else:
+            seed = f"{kind}:{batch.get('name') or idx}"
+        digest = hashlib.sha256(f"{kind}:{seed}".encode("utf-8")).hexdigest()[:8]
+        candidate_id = f"audit-{kind}-{digest}"
+        while candidate_id in seen_ids:
+            digest = hashlib.sha256(f"{candidate_id}:{idx}".encode("utf-8")).hexdigest()[:8]
+            candidate_id = f"audit-{kind}-{digest}"
+        seen_ids.add(candidate_id)
+        batch["batch_id"] = candidate_id
     return batches
 
 
@@ -184,6 +274,7 @@ def _build_batch_prompt(
     repository: Path,
     audit_mode: str,
     overview_excerpt: str,
+    security_brief: str = "",
 ) -> str:
     payload: dict[str, Any] = {
         "repository": str(repository),
@@ -193,31 +284,58 @@ def _build_batch_prompt(
         "batch_name": batch["name"],
         "overview_excerpt": overview_excerpt,
     }
+    if security_brief:
+        payload["security_brief"] = security_brief
     if batch["kind"] == "entries":
         payload["assigned_entries"] = batch["entries"]
         payload["mandatory_entry_ids"] = batch["mandatory_entry_ids"]
         if batch.get("authz_matrix"):
             payload["entity_authz_matrix"] = batch["authz_matrix"]
         payload["instruction"] = (
-            "Audit every entry in assigned_entries. Use YASA tools (get_function, get_reference_by_function, "
-            "get_call_graph, get_function_by_call) plus targeted read_file slices. Close every mandatory_entry_id "
-            "with record_finding(entry_id=...) or record_coverage(target=<entry_id>, status='complete', ...), then call agent_finish."
+            "Audit every entry in assigned_entries. Reuse verified global facts from security_brief without "
+            "re-reading core auth/config files unnecessarily. Prefer YASA get_function(detail_level='full') / "
+            "get_reference_by_function / get_call_graph so you read complete function bodies rather than stopping "
+            "mid-function. Close every mandatory_entry_id with record_finding(entry_id=...) or "
+            "record_coverage(target=<entry_id>, status='complete', ...), then call agent_finish."
+        )
+    elif batch["kind"] == "cli_internal":
+        payload["assigned_entries"] = batch["entries"]
+        payload["mandatory_entry_ids"] = batch["mandatory_entry_ids"]
+        payload["instruction"] = (
+            "These entries are local CLI/internal maintenance scripts. Quickly verify whether any of them can be "
+            "reached over the network or consume untrusted external data (e.g., emails, logs, DB records, webhooks) "
+            "into dangerous sinks (command/SQL/path/HTML injection). Record real findings, close all mandatory_entry_ids "
+            "concisely via record_coverage, and call agent_finish without wasting rounds on purely local admin flags."
         )
     elif batch["kind"] == "gaps":
         payload["assigned_discover_gaps"] = batch["gaps"]
         payload["instruction"] = (
             "These files/surfaces were left unread by discover. Enumerate their handlers via YASA "
-            "get_function(file_path=..., detail_level='summary') + targeted read_file, record every source-verified "
+            "get_function(file_path=..., detail_level='summary') + full function reads, record every source-verified "
             "finding via record_finding, mark each gap closed via record_coverage(target=..., status='complete', ...), then call agent_finish."
+        )
+    elif batch["kind"] == "crosscutting":
+        payload["has_security_headers"] = bool(batch.get("has_security_headers"))
+        if batch.get("primitives_focus"):
+            payload["security_primitives"] = batch["primitives_focus"]
+        payload["instruction"] = (
+            "Perform a repository-wide cross-cutting security audit covering: "
+            "(1) global HTTP security headers (CSP, X-Frame-Options/frame-ancestors clickjacking, CORS), "
+            "(2) authentication & session lifecycle (logout invalidation, session ID rotation, cookie flags, anonymous/user-switching state leaks), "
+            "(3) weak randomness / non-CSPRNG token, cookie, or salt generation (mt_rand, uniqid, Math.random, java.util.Random). "
+            "Verify every claim against actual source code, record findings via record_finding, record_coverage, and call agent_finish."
         )
     else:
         if batch.get("security_history"):
             payload["security_history"] = batch["security_history"]
+        if batch.get("primitives_focus"):
+            payload["security_primitives"] = batch["primitives_focus"]
         payload["instruction"] = (
-            "Perform a cross-cutting sink-to-source audit across shared helpers, outbound HTTP/URL/host validators "
-            "(SSRF), archive/file extractors, dynamic SQL/ORM LIKE/filter builders, first-party overrides/, and "
-            "security_history regression areas. Start with YASA search_symbol / get_reference_by_function / get_call_graph "
-            "to map sinks back to callers, record findings via record_finding, record_coverage, and call agent_finish."
+            "Perform a cross-cutting sink-to-source & boundary audit across shared helpers, framework/filter/servlet "
+            "URL-routing & path-parameter parsing consistency, outbound HTTP/URL/host validators (SSRF), archive/file "
+            "extractors, dynamic SQL/ORM query builders, template/HTML output sinks, custom overrides, and "
+            "security_history regression areas. Use YASA search_symbol / get_reference_by_function / get_call_graph "
+            "to trace sinks back to callers, record findings via record_finding, record_coverage, and call agent_finish."
         )
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
@@ -259,53 +377,87 @@ def run_stage(
             )
         workspace.set_kv("audit_mode", audit_mode)
 
-        status, summary, sessions_snap = run_coroutine(
-            _run_audit_async(
-                repository=repository,
-                artifact_dir=artifact_dir,
-                audit_mode=audit_mode,
-                context=context,
-                workspace=workspace,
-                usage=usage,
-            )
-        )
-        findings = workspace.list_findings()
-        usage_snap = usage.snapshot("audit")
         audit_file = artifact_dir / "audit.json"
         report_file = artifact_dir / "report.md"
 
-        counts = {
-            "total": len(findings),
-            "confirmed": sum(1 for f in findings if f["status"] == "confirmed"),
-            "needs_validation": sum(1 for f in findings if f["status"] == "needs_validation"),
-            "rejected": sum(1 for f in findings if f["status"] == "rejected"),
-            "candidate": sum(1 for f in findings if f["status"] == "candidate"),
-        }
-        atomic_write_json(
-            audit_file,
-            {
-                "status": status,
-                "summary": summary,
-                "counts": counts,
-                "findings": findings,
-                "sessions": sessions_snap,
-                "usage": usage_snap["totals"],
-            },
-        )
-        report_file.write_text(
-            render_audit_markdown(
-                findings=findings,
-                summary=summary,
-                usage_totals=usage_snap["totals"],
-                sessions=sessions_snap,
-            ),
-            encoding="utf-8",
-        )
-        usage.write(artifact_dir / "usage.json", stage_prefix="audit", merge_existing=True)
+        def _persist_audit_artifacts(
+            stage_status: str,
+            stage_summary: str,
+            stage_sessions: list[dict[str, Any]],
+        ) -> tuple[dict[str, int], dict[str, Any]]:
+            findings = workspace.list_findings()
+            usage_snap = usage.snapshot("audit")
+            counts = {
+                "total": len(findings),
+                "confirmed": sum(1 for f in findings if f["status"] == "confirmed"),
+                "needs_validation": sum(1 for f in findings if f["status"] == "needs_validation"),
+                "hardening": sum(1 for f in findings if f["status"] == "hardening"),
+                "duplicate": sum(1 for f in findings if f["status"] == "duplicate"),
+                "rejected": sum(1 for f in findings if f["status"] == "rejected"),
+                "candidate": sum(1 for f in findings if f["status"] == "candidate"),
+            }
+            atomic_write_json(
+                audit_file,
+                {
+                    "status": stage_status,
+                    "summary": stage_summary,
+                    "counts": counts,
+                    "findings": findings,
+                    "sessions": stage_sessions,
+                    "usage": usage_snap["totals"],
+                },
+            )
+            report_file.write_text(
+                render_audit_markdown(
+                    findings=findings,
+                    summary=stage_summary,
+                    usage_totals=usage_snap["totals"],
+                    sessions=stage_sessions,
+                ),
+                encoding="utf-8",
+            )
+            usage.write(artifact_dir / "usage.json", stage_prefix="audit", merge_existing=True)
+            return counts, usage_snap
 
+        discover_records = [item for item in working_state.get("stages", []) if item.get("name") == "discover"]
+        discover_partial = bool(discover_records and discover_records[-1].get("status") == "partial")
+
+        try:
+            status, summary, sessions_snap = run_coroutine(
+                _run_audit_async(
+                    repository=repository,
+                    artifact_dir=artifact_dir,
+                    audit_mode=audit_mode,
+                    discover_partial=discover_partial,
+                    context=context,
+                    workspace=workspace,
+                    usage=usage,
+                )
+            )
+        except Exception as exc:
+            try:
+                _persist_audit_artifacts(
+                    "failed",
+                    f"audit failed before completion: {exc}",
+                    [s for s in workspace.list_sessions() if str(s.get("stage") or "").startswith("audit")],
+                )
+            except Exception:
+                logger.exception("failed to persist partial audit artifacts after crash")
+            raise
+
+        counts, usage_snap = _persist_audit_artifacts(status, summary, sessions_snap)
+
+        coverage_status = "full" if status == "complete" else "partial"
+        if counts["confirmed"] > 0:
+            evidence_tier = "statically_confirmed"
+        elif counts["needs_validation"] > 0:
+            evidence_tier = "needs_validation"
+        else:
+            evidence_tier = "candidate_only"
         message = (
             f"audit {status}: {counts['total']} findings "
-            f"({counts['confirmed']} confirmed, {counts['needs_validation']} needs_validation, {counts['rejected']} rejected)"
+            f"({counts['confirmed']} confirmed, {counts['needs_validation']} needs_validation, "
+            f"{counts['hardening']} hardening, {counts['duplicate']} duplicate, {counts['rejected']} rejected)"
         )
         stage_update = record_stage(
             "audit",
@@ -317,6 +469,8 @@ def run_stage(
                 "audit_file": str(audit_file),
                 "report_file": str(report_file),
                 "counts": counts,
+                "coverage_status": coverage_status,
+                "evidence_tier": evidence_tier,
                 "sessions": sessions_snap,
                 "usage": usage_snap["totals"],
             },
@@ -328,6 +482,8 @@ def run_stage(
                 "audit_file": str(audit_file),
                 "report_file": str(report_file),
                 "counts": counts,
+                "coverage_status": coverage_status,
+                "evidence_tier": evidence_tier,
             },
         }
     finally:
@@ -339,6 +495,7 @@ async def _run_audit_async(
     repository: Path,
     artifact_dir: Path,
     audit_mode: str,
+    discover_partial: bool = False,
     context: RunContext,
     workspace: WorkspaceStore,
     usage: UsageRecorder,
@@ -363,14 +520,27 @@ async def _run_audit_async(
 
     overview = str(workspace.get_kv("overview_markdown", "") or "")
     overview_excerpt = overview[:2500]
+    security_brief = str(workspace.get_kv("security_brief", "") or "")[:3500]
     repo_profile = workspace.get_kv("repo_profile")
     if not isinstance(repo_profile, dict) or not repo_profile:
         repo_profile = scan_repo_profile(repository)
         workspace.set_kv("repo_profile", repo_profile)
+    security_primitives = workspace.get_kv("security_primitives")
+    if not isinstance(security_primitives, dict) or not security_primitives:
+        if repository.is_dir():
+            security_primitives = compact_primitives_summary(scan_security_primitives(repository))
+            workspace.set_kv("security_primitives", security_primitives)
+        else:
+            security_primitives = {}
 
     entries = workspace.list_entries(status="confirmed") if audit_mode in {"combined", "discover"} else []
     history = workspace.list_security_history() if audit_mode in {"combined", "history"} else []
-    batches = _plan_audit_batches(workspace, audit_mode=audit_mode, repo_profile=repo_profile)
+    batches = _plan_audit_batches(
+        workspace,
+        audit_mode=audit_mode,
+        repo_profile=repo_profile,
+        security_primitives=security_primitives,
+    )
     logger.info("audit.queue planned=%s mode=%s entries=%s", len(batches), audit_mode, len(entries))
 
     specialist_snaps: list[dict[str, Any]] = []
@@ -448,8 +618,12 @@ async def _run_audit_async(
                     ),
                 )
                 if batch["kind"] == "entries":
-                    max_rounds = max(14, len(mandatory_ids) * 3)
+                    max_rounds = max(20 if len(mandatory_ids) >= 3 else 16, len(mandatory_ids) * 3)
+                elif batch["kind"] == "cli_internal":
+                    max_rounds = 14
                 elif batch["kind"] == "gaps":
+                    max_rounds = 24
+                elif batch["kind"] == "crosscutting":
                     max_rounds = 24
                 else:
                     max_rounds = 28
@@ -459,6 +633,7 @@ async def _run_audit_async(
                     repository=repository,
                     audit_mode=audit_mode,
                     overview_excerpt=overview_excerpt,
+                    security_brief=security_brief,
                 )
                 error_text = ""
                 try:
@@ -498,76 +673,102 @@ async def _run_audit_async(
         if batches:
             specialist_snaps = list(await asyncio.gather(*(_run_batch(b) for b in batches)))
 
-        # --- Phase B: Independent, Context-Isolated Verifiers ---
+        # --- Phase B: Clustered Stateless Micro-Verifiers ---
         candidates = workspace.list_findings(statuses=("candidate",))
         verifier_snaps: list[dict[str, Any]] = []
         if candidates and time.monotonic() < overall_deadline and not usage.exceeded():
-            buckets = _bucket_findings(
+            buckets = plan_verifier_chunks(
                 candidates,
-                max_buckets=max(1, min(3, settings.agent.max_concurrency)),
+                max_per_session=_VERIFIER_MAX_FINDINGS,
             )
 
             async def _run_verifier_bucket(bucket_idx: int, bucket_findings: list[dict[str, Any]]) -> dict[str, Any]:
-                vid = f"audit-verifier-{bucket_idx + 1}"
-                assigned_ids = {f["finding_id"] for f in bucket_findings}
-                v_tools = [
-                    *yasa_tools,
-                    *FsToolbox(repository, cache=read_cache).langchain_tools(),
-                    *verifier_tools(workspace, allowed_finding_ids=assigned_ids),
-                ]
-                v_session = AgentSession(
-                    session_id=vid,
-                    name=f"Audit Verifier #{bucket_idx + 1}",
-                    role="audit_verifier",
-                    stage="audit.verify",
-                    model=model,
-                    system_prompt=load_stage_prompt("audit", "verifier.md"),
-                    tools=v_tools,
-                    context_tokens=settings.agent.context_tokens,
-                    compaction_trigger=settings.agent.compaction_trigger,
-                    compaction_target=settings.agent.compaction_target,
-                    tool_result_tokens=settings.agent.tool_result_tokens,
-                    max_retries=settings.agent.max_retries,
-                    request_timeout=settings.llm.request_timeout,
-                    usage=usage,
-                    tool_store=tool_store,
-                    model_semaphore=model_semaphore,
-                    transcript_dir=transcript_dir,
-                    stop_tools=("agent_finish",),
-                )
-                v_prompt = json.dumps(
-                    {
+                f_seed = "|".join(sorted(f["finding_id"] for f in bucket_findings))
+                v_hash = hashlib.sha256(f_seed.encode("utf-8")).hexdigest()[:8]
+                vid = f"audit-verifier-{bucket_idx + 1}-{v_hash}"
+                async with batch_semaphore:
+                    if time.monotonic() >= overall_deadline or usage.exceeded():
+                        return {
+                            "session_id": vid,
+                            "parent_session_id": "",
+                            "name": f"Audit Verifier #{bucket_idx + 1}",
+                            "role": "audit_verifier",
+                            "stage": "audit.verify",
+                            "status": "skipped",
+                            "turns": 0,
+                            "rounds": 0,
+                            "tool_calls": 0,
+                            "compactions": 0,
+                        }
+                    assigned_ids = {f["finding_id"] for f in bucket_findings}
+                    v_tools = [
+                        *yasa_tools,
+                        *FsToolbox(repository, cache=read_cache).langchain_tools(),
+                        *verifier_tools(workspace, allowed_finding_ids=assigned_ids),
+                    ]
+                    v_session = AgentSession(
+                        session_id=vid,
+                        name=f"Audit Verifier #{bucket_idx + 1}",
+                        role="audit_verifier",
+                        stage="audit.verify",
+                        model=model,
+                        system_prompt=load_stage_prompt("audit", "verifier.md"),
+                        tools=v_tools,
+                        context_tokens=settings.agent.context_tokens,
+                        compaction_trigger=settings.agent.compaction_trigger,
+                        compaction_target=settings.agent.compaction_target,
+                        tool_result_tokens=settings.agent.tool_result_tokens,
+                        max_retries=settings.agent.max_retries,
+                        request_timeout=settings.llm.request_timeout,
+                        usage=usage,
+                        tool_store=tool_store,
+                        model_semaphore=model_semaphore,
+                        transcript_dir=transcript_dir,
+                        stop_tools=("agent_finish",),
+                    )
+                    v_payload: dict[str, Any] = {
                         "repository": str(repository),
                         "assigned_findings": [
                             {
                                 "finding_id": f["finding_id"],
                                 "title": f["title"],
                                 "cwe_id": f["cwe_id"],
+                                "category": f["category"],
                                 "severity": f["severity"],
                                 "location": f"{f['file_path']}:{f['line_start']}-{f['line_end']}",
                             }
                             for f in bucket_findings
                         ],
                         "instruction": (
-                            "Independently verify every assigned finding by inspecting source code and "
-                            "searching for counterevidence. Call submit_static_verdict for each one, then agent_finish."
+                            "Independently verify and deduplicate every assigned finding by inspecting complete "
+                            "source functions and checking for counterevidence. Mark redundant root-cause copies "
+                            "with verdict='duplicate' and duplicate_of=<primary_id>. Call submit_static_verdict "
+                            "for each finding, then agent_finish."
                         ),
-                    },
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
-                await v_session.run_turn(
-                    v_prompt,
-                    task_id=vid,
-                    stage_label="audit.verify",
-                    deadline=overall_deadline,
-                    max_rounds=max(16, len(bucket_findings) * 6),
-                    max_model_calls=max(24, len(bucket_findings) * 8),
-                    finalize_on_exhaustion=True,
-                )
-                snap = v_session.snapshot()
-                workspace.upsert_session(snap)
-                return snap
+                    }
+                    if security_brief:
+                        v_payload["security_brief"] = security_brief
+                    v_prompt = json.dumps(v_payload, ensure_ascii=False, separators=(",", ":"))
+                    error_text = ""
+                    try:
+                        await v_session.run_turn(
+                            v_prompt,
+                            task_id=vid,
+                            stage_label="audit.verify",
+                            deadline=overall_deadline,
+                            max_rounds=max(12, len(bucket_findings) * 5),
+                            max_model_calls=max(16, len(bucket_findings) * 7),
+                            finalize_on_exhaustion=True,
+                        )
+                    except Exception as exc:
+                        error_text = str(exc)
+                        v_session.status = "failed"
+                        logger.warning("audit verifier %s failed: %s", vid, exc)
+                    snap = v_session.snapshot()
+                    if error_text:
+                        snap["error"] = error_text
+                    workspace.upsert_session(snap)
+                    return snap
 
             verifier_snaps = list(
                 await asyncio.gather(
@@ -581,18 +782,34 @@ async def _run_audit_async(
                     len(residual_candidates),
                     ",".join(f["finding_id"] for f in residual_candidates),
                 )
-                residual_snap = await _run_verifier_bucket(len(buckets), residual_candidates)
-                verifier_snaps.append(residual_snap)
+                residual_chunks = plan_verifier_chunks(
+                    residual_candidates,
+                    max_per_session=_VERIFIER_MAX_FINDINGS,
+                )
+                residual_snaps = list(
+                    await asyncio.gather(
+                        *(
+                            _run_verifier_bucket(len(buckets) + idx, grp)
+                            for idx, grp in enumerate(residual_chunks)
+                        )
+                    )
+                )
+                verifier_snaps.extend(residual_snaps)
 
     all_sessions = [*specialist_snaps, *verifier_snaps]
     remaining_unverified = workspace.list_findings(statuses=("candidate",))
     all_findings = workspace.list_findings()
     audit_coverage = workspace.list_coverage(stage="audit")
     failed_sessions = [s["session_id"] for s in all_sessions if s.get("status") == "failed" or s.get("error")]
+    partial_sessions = [s["session_id"] for s in all_sessions if s.get("status") == "partial"]
     total_tool_calls = sum(int(s.get("tool_calls", 0)) for s in all_sessions)
     gaps: list[str] = []
+    if discover_partial:
+        gaps.append("upstream discover stage was partial")
     if failed_sessions:
         gaps.append(f"failed sessions: {', '.join(failed_sessions)}")
+    if partial_sessions:
+        gaps.append(f"partial sessions (budget/round limit): {', '.join(partial_sessions)}")
     if skipped_batches:
         gaps.append(f"{len(skipped_batches)} batches skipped due to budget/deadline")
     if total_tool_calls == 0:
@@ -616,16 +833,3 @@ async def _run_audit_async(
     )
     summary = base_summary if not gaps else f"{base_summary}\nGaps: {'; '.join(gaps)}"
     return status, summary, all_sessions
-
-
-def _bucket_findings(findings: list[dict[str, Any]], *, max_buckets: int) -> list[list[dict[str, Any]]]:
-    by_module: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for f in findings:
-        parts = Path(f["file_path"]).parts
-        mod = "/".join(parts[:2]) if len(parts) >= 2 else (parts[0] if parts else ".")
-        by_module[mod].append(f)
-    buckets: list[list[dict[str, Any]]] = [[] for _ in range(max(1, min(max_buckets, len(by_module))))]
-    for mod, items in sorted(by_module.items(), key=lambda kv: len(kv[1]), reverse=True):
-        target = min(buckets, key=len)
-        target.extend(items)
-    return [b for b in buckets if b]

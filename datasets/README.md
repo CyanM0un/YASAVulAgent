@@ -60,8 +60,8 @@ datasets/
 
 - **Git 未来历史截断（History Truncation）**：`scripts/fetch_dataset.py` 仅拉取 `pinned_sha` 及其祖先提交链（保留历史提交供 `init` 阶段 `security_history` 正常分析），剥离所有晚于 `pinned_sha` 的 commits、branches、tags 与 remote refs，执行 `git gc --prune=now`，并对 Ground Truth 中的全部 `fix_commits` 执行 `git cat-file -e` 断言物理不可达。
 - **Open-World TP / FP / FN 口径**：
-  - **Known-CVE Recall（FN）**：严格对照 `datasets/ground_truth/<id>.json` 中的共存 CVE 计算，漏报即计入 `CVE FN`。
-  - **Finding Precision（FP）**：未自动命中已知 CVE 的 Finding 不直接武断判为 FP，而是导出至 `datasets/triage/<label>.json` 支持人工/实证归类为 `extra_true_positive`（额外真漏洞，不计入 FP）、`duplicate_of:<CVE-ID>`（同根因重复）或 `false_positive`（确认误报）；报告同时给出 **Triaged Precision** 与 **Strict Lower-Bound Precision**。
+  - **Known-CVE Recall（FN）**：对照 `datasets/ground_truth/<id>.json` 中的共存 CVE 进行语义核验，漏报计入 `CVE FN`。
+  - **Finding Precision（FP）**：未命中已知 CVE 的 Finding 不直接武断判为 FP，而是结合 `workspace.sqlite` / `stages/audit/audit.json` 与源码证据由人工或评审 Agent 归类为额外真漏洞（Extra TP）、同根因重复（Duplicate）或确认误报（FP）。
 
 ## 使用指南
 
@@ -78,21 +78,9 @@ datasets/
 # 4. 运行 YASAVulAgent（示例：将运行记录输出到 datasets/runs/<project_id>/）
 export HOME=$PWD/.yasa-home
 .venv/bin/yasa-vulnagent run datasets/repos/traccar --output-dir datasets/runs/traccar
-
-# 5. 计算 TP / FP / FN、Recall、Precision、F1 并生成待复核 triage 骨架
-.venv/bin/python scripts/evaluate_dataset.py \
-    --runs-root datasets/runs --subset quick \
-    --stage-mode audit_all \
-    --emit-triage-skeleton datasets/triage/run-01.json \
-    --out-dir datasets/runs/eval-01
-
-# 6. 填写 triage 复核结论后重算精确 Precision / F1
-.venv/bin/python scripts/evaluate_dataset.py \
-    --runs-root datasets/runs --subset quick \
-    --stage-mode audit_all \
-    --triage datasets/triage/run-01.json \
-    --out-dir datasets/runs/eval-01-triaged
 ```
+
+运行完成后，直接对照 `datasets/ground_truth/<project_id>.json` 与运行产物（`workspace.sqlite`、`stages/audit/audit.json`、`stages/validate/validation.json`、`stages/report/`）进行语义级评测。
 
 ## 实测预检结果
 

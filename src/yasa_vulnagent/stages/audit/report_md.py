@@ -14,6 +14,8 @@ def render_audit_markdown(
 ) -> str:
     confirmed = [f for f in findings if f["status"] == "confirmed"]
     needs_val = [f for f in findings if f["status"] == "needs_validation"]
+    hardening = [f for f in findings if f["status"] == "hardening"]
+    duplicates = [f for f in findings if f["status"] == "duplicate"]
     rejected = [f for f in findings if f["status"] == "rejected"]
     unverified = [f for f in findings if f["status"] == "candidate"]
 
@@ -25,6 +27,8 @@ def render_audit_markdown(
         "",
         f"- **Confirmed**: {len(confirmed)}",
         f"- **Needs Dynamic Validation**: {len(needs_val)}",
+        f"- **Hardening / Low-Impact**: {len(hardening)}",
+        f"- **Duplicates Consolidated**: {len(duplicates)}",
         f"- **Rejected**: {len(rejected)}",
         f"- **Unverified Candidates**: {len(unverified)}",
         f"- **LLM Calls**: {usage_totals.get('calls', 0)} | "
@@ -37,6 +41,8 @@ def render_audit_markdown(
     for heading, group in (
         ("Confirmed Findings", confirmed),
         ("Findings Needing Dynamic Validation", needs_val),
+        ("Hardening / Low-Impact Findings", hardening),
+        ("Consolidated Duplicates", duplicates),
         ("Rejected Candidates", rejected),
     ):
         lines.append(f"## {heading}")

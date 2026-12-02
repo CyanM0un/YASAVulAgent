@@ -92,7 +92,12 @@ def run(
     except Exception as error:
         session.progress.finish("workflow", status="failed", error_type=type(error).__name__)
         try:
+            usage.write(run_file.parent / "usage.json")
+        except (OSError, TypeError, ValueError):
+            pass
+        try:
             persisted = load_state(run_file)
+            persisted = {**persisted, "usage": usage.snapshot()["totals"]}
             mark_failed(persisted, error)
         except (OSError, TypeError, ValueError):
             pass
@@ -177,7 +182,8 @@ def run_audit(run_file: Path, mode: str | None = None) -> RunState:
     except Exception as error:
         session.progress.finish("workflow.audit_resume", status="failed", error_type=type(error).__name__)
         try:
-            mark_failed(load_state(resolved), error)
+            persisted = load_state(resolved)
+            mark_failed(persisted, error)
         except (OSError, TypeError, ValueError):
             pass
         raise

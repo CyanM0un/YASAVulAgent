@@ -33,6 +33,7 @@ from .env_cache import (
     image_id_matches,
     resolve_cached_environment,
 )
+from .recipes import BuildRecipeStore, infer_language_and_build_tool
 
 
 logger = logging.getLogger(__name__)
@@ -97,8 +98,16 @@ def _apply_image_cleanup(
     env_state["cleanup_command"] = f"docker rmi {image_tag}"
     size_label = str(env_state.get("size_human") or "unknown")
 
-    should_remove = cleanup_mode == "always" or (
-        cleanup_mode == "on_complete" and status == "complete" and deferred_count == 0
+    is_shared_cache = (
+        str(env_state.get("cache_hit") or "").strip().lower() == "hot_image"
+        or bool(str(env_state.get("env_key") or "").strip())
+    )
+    should_remove = (
+        not is_shared_cache
+        and (
+            cleanup_mode == "always"
+            or (cleanup_mode == "on_complete" and status == "complete" and deferred_count == 0)
+        )
     )
     remove_fn = getattr(docker, "remove_image", None)
     if should_remove and callable(remove_fn):
@@ -247,6 +256,8 @@ async def _prepare_environment(
         "repo_commit": current_commit,
         "attempts": 0,
         "last_build_ok": False,
+        "has_valid_image": False,
+        "last_good_image_id": "",
         "smoke_ok": False,
         "smoke_exec_id": "",
         "limitations": [],
@@ -255,6 +266,7 @@ async def _prepare_environment(
 
     max_build_attempts = max(1, int(settings.docker.env_max_build_attempts))
     last_dockerfile_text = [""]
+    last_good_dockerfile_text = [""]
     last_smoke_command = [""]
 
     def build_docker_image(dockerfile_content: str) -> dict[str, Any]:
@@ -278,8 +290,10 @@ async def _prepare_environment(
             labels=labels,
         )
         env_result["last_build_ok"] = bool(res.get("ok"))
-        env_result["smoke_ok"] = False
         if res.get("ok"):
+            env_result["smoke_ok"] = False
+            env_result["has_valid_image"] = True
+            last_good_dockerfile_text[0] = dockerfile_content
             inspect_info_fn = getattr(docker, "inspect_image_info", None)
             inspect_fn = getattr(docker, "inspect_image_id", None)
             info = inspect_info_fn(image_tag) if callable(inspect_info_fn) else {}
@@ -290,6 +304,8 @@ async def _prepare_environment(
                 or ""
             )
             env_result["image_id"] = new_image_id
+            if new_image_id:
+                env_result["last_good_image_id"] = new_image_id
             env_result["size_bytes"] = int(res.get("size_bytes") or info.get("size_bytes") or 0)
             env_result["size_human"] = str(res.get("size_human") or info.get("size_human") or "")
             if previous_image_id and new_image_id and previous_image_id != new_image_id:
@@ -298,10 +314,15 @@ async def _prepare_environment(
                     rm_res = remove_fn(previous_image_id)
                     if rm_res.get("ok"):
                         env_result["superseded_images_removed"].append(previous_image_id)
+        elif env_result.get("has_valid_image"):
+            # Preserve the previously built usable image and its Dockerfile on disk
+            if last_good_dockerfile_text[0]:
+                df_path.write_text(last_good_dockerfile_text[0], encoding="utf-8")
+                last_dockerfile_text[0] = last_good_dockerfile_text[0]
         return res
 
     def run_in_container(command: str, timeout: int = 60) -> dict[str, Any]:
-        if not env_result.get("last_build_ok"):
+        if not (env_result.get("last_build_ok") or env_result.get("has_valid_image")):
             return {"ok": False, "error": "build_docker_image must succeed before running container commands"}
         res = _call_run_in_container(docker, image_tag, command, timeout=timeout, run_id=run_id)
         receipt = workspace.record_execution(
@@ -321,14 +342,32 @@ async def _prepare_environment(
     def record_environment_ready(
         smoke_summary: str,
         limitations: list[str] | None = None,
+        sidecar_services: list[dict[str, Any]] | None = None,
+        startup_command: str = "",
     ) -> dict[str, Any]:
-        if not env_result.get("last_build_ok"):
+        if not (env_result.get("last_build_ok") or env_result.get("has_valid_image")):
             return {"error": "cannot mark environment ready: build_docker_image has not succeeded"}
         if not env_result.get("smoke_ok"):
             return {"error": "cannot mark environment ready: run_in_container smoke test must succeed first"}
         env_result["ready"] = True
+        env_result["last_build_ok"] = True
         env_result["smoke_summary"] = smoke_summary.strip()
         env_result["limitations"] = normalize_limitations(limitations)
+        clean_sidecars: list[dict[str, Any]] = []
+        for svc in (sidecar_services or [])[:3]:
+            if isinstance(svc, dict) and str(svc.get("image") or "").strip():
+                clean_sidecars.append(
+                    {
+                        "name": str(svc.get("name") or "service").strip()[:32],
+                        "image": str(svc.get("image") or "").strip()[:160],
+                        "env": dict(svc.get("env") or {}) if isinstance(svc.get("env"), dict) else {},
+                        "command": str(svc.get("command") or "").strip()[:400],
+                    }
+                )
+        if clean_sidecars:
+            env_result["sidecar_services"] = clean_sidecars
+        if startup_command and startup_command.strip():
+            env_result["startup_command"] = startup_command.strip()[:600]
         return {
             "status": "ready",
             "image_tag": image_tag,
@@ -341,9 +380,39 @@ async def _prepare_environment(
         env_result["reason"] = reason.strip()
         return {"status": "blocked", "reason": reason.strip()}
 
+    probe_attempts = [0]
+    max_probe_attempts = 4
+
+    def probe_local_image(image_ref: str, command: str, timeout: int = 30) -> dict[str, Any]:
+        """Run a fast read-only probe inside an existing local image without consuming build budget."""
+        if probe_attempts[0] >= max_probe_attempts:
+            return {"ok": False, "error": f"maximum {max_probe_attempts} local image probe attempts reached"}
+        ref = str(image_ref or "").strip()
+        if not ref:
+            return {"ok": False, "error": "image_ref is required"}
+        inspect_fn = getattr(docker, "inspect_image_id", None)
+        if callable(inspect_fn) and not inspect_fn(ref):
+            return {"ok": False, "error": f"image {ref!r} is not present locally; do not use probe to pull"}
+        probe_attempts[0] += 1
+        return _call_run_in_container(
+            docker,
+            ref,
+            command,
+            timeout=max(10, min(60, int(timeout))),
+            run_id=run_id,
+        )
+
     env_tools = [
         *FsToolbox(repository, cache=read_cache).langchain_tools(),
         *MemoryToolbox(workspace, stage="validate.env", session_id="validate-env").langchain_tools(),
+        StructuredTool.from_function(
+            func=probe_local_image,
+            name="probe_local_image",
+            description=(
+                "Inspect an already-present local Docker image (e.g., check installed runtimes/tools) "
+                "WITHOUT consuming build_docker_image attempts (max 4 probes)."
+            ),
+        ),
         StructuredTool.from_function(
             func=build_docker_image,
             name="build_docker_image",
@@ -359,7 +428,8 @@ async def _prepare_environment(
             name="record_environment_ready",
             description=(
                 "Mark the validation Docker image ready after both build and smoke test succeed. "
-                "Optionally pass `limitations` (list of concrete runtime/DB/migration caveats)."
+                "Optionally pass `limitations`, `sidecar_services` (e.g. local mysql/postgres/redis), "
+                "and `startup_command` for persistent container PoC execution."
             ),
         ),
         StructuredTool.from_function(
@@ -394,14 +464,31 @@ async def _prepare_environment(
     if not isinstance(repo_profile, dict) or not repo_profile:
         repo_profile = scan_repo_profile(repository)
         workspace.set_kv("repo_profile", repo_profile)
+
+    recipe_dir_raw = str(settings.docker.recipe_dir or settings.docker.env_cache_dir or "").strip()
+    recipe_store = BuildRecipeStore(Path(recipe_dir_raw)) if recipe_dir_raw else None
+    primary_lang, primary_build_tool = infer_language_and_build_tool(repo_profile)
+    reference_recipes = (
+        recipe_store.lookup_reference_recipes(
+            language=primary_lang,
+            build_tool=primary_build_tool,
+            exclude_repo=repository.name,
+            limit=2,
+        )
+        if recipe_store is not None
+        else []
+    )
+    prompt_payload: dict[str, Any] = {
+        "repository": str(repository),
+        "image_tag": image_tag,
+        "preflight": preflight,
+        "repo_profile": repo_profile,
+        "overview_excerpt": overview[:3000],
+    }
+    if reference_recipes:
+        prompt_payload["reference_build_recipes"] = reference_recipes
     prompt = json.dumps(
-        {
-            "repository": str(repository),
-            "image_tag": image_tag,
-            "preflight": preflight,
-            "repo_profile": repo_profile,
-            "overview_excerpt": overview[:3000],
-        },
+        prompt_payload,
         ensure_ascii=False,
         separators=(",", ":"),
     )
@@ -419,7 +506,7 @@ async def _prepare_environment(
         smoke_cont_rounds > 0
         and not env_result.get("ready")
         and not env_result.get("reason")
-        and env_result.get("last_build_ok")
+        and (env_result.get("last_build_ok") or env_result.get("has_valid_image"))
         and not env_result.get("smoke_ok")
         and env_result.get("image_id")
         and time.monotonic() < deadline - 30
@@ -448,11 +535,12 @@ async def _prepare_environment(
     if (
         not env_result.get("ready")
         and not env_result.get("reason")
-        and env_result.get("last_build_ok")
+        and (env_result.get("last_build_ok") or env_result.get("has_valid_image"))
         and env_result.get("smoke_ok")
         and env_result.get("image_id")
     ):
         env_result["ready"] = True
+        env_result["last_build_ok"] = True
         env_result["auto_finalized"] = True
         summary = (turn_result.content or "").strip()
         env_result["smoke_summary"] = (
@@ -502,6 +590,22 @@ async def _prepare_environment(
                 ttl_days=settings.docker.env_cache_ttl_days,
                 protect_keys={saved_cache["env_key"]},
             )
+    if env_result.get("ready") and recipe_store is not None and last_dockerfile_text[0]:
+        env_notes = workspace.list_notes(stage="validate.env", limit=2)
+        notes_text = "\n".join(str(n.get("content") or "") for n in env_notes if n.get("content"))[:800]
+        try:
+            recipe_store.record_recipe(
+                language=primary_lang,
+                build_tool=primary_build_tool,
+                source_repo=repository.name,
+                dockerfile_content=last_dockerfile_text[0],
+                smoke_command=last_smoke_command[0],
+                runtime_notes=notes_text,
+                limitations=env_result.get("limitations"),
+                build_arg_keys=sorted(settings.docker.build_args_dict.keys()),
+            )
+        except OSError as exc:
+            logger.warning("validate.recipes save failed: %s", exc)
     workspace.set_kv("environment_state", env_result)
     return env_result, snap
 
@@ -521,7 +625,11 @@ def run_environment(
         repository = Path(state["repository"]).expanduser().resolve()
         artifact_dir = Path(state["stages_dir"]) / "validate"
         artifact_dir.mkdir(parents=True, exist_ok=True)
-        usage = UsageRecorder(settings.usage_price_table)
+        usage = UsageRecorder(
+            settings.usage_price_table,
+            max_tokens=settings.budget.max_total_tokens,
+            max_cost=settings.budget.max_total_cost,
+        )
         ctx = RunContext(settings=settings, progress=session.progress, usage=usage)
         model = build_chat_model(
             ctx, stage_label="validate.env", timeout=settings.llm.request_timeout, error_cls=RuntimeError
@@ -571,7 +679,10 @@ def run_environment(
         finally:
             workspace.close()
     except Exception as error:
-        mark_failed(state, error)
+        try:
+            mark_failed(load_state(resolved), error)
+        except (OSError, TypeError, ValueError):
+            mark_failed(state, error)
         raise
     finally:
         session.close()

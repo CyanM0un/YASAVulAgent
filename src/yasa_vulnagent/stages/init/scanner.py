@@ -141,11 +141,19 @@ def scan_security_commits(repository: Path, *, limit: int = 25) -> list[dict[str
 
 _SOURCE_EXT_LANG = {
     ".java": "java",
+    ".kt": "kotlin",
     ".php": "php",
     ".py": "python",
     ".go": "go",
     ".js": "javascript",
     ".ts": "typescript",
+    ".rb": "ruby",
+    ".rs": "rust",
+    ".cs": "csharp",
+    ".c": "c",
+    ".h": "c",
+    ".cc": "cpp",
+    ".cpp": "cpp",
 }
 _MANIFEST_NAMES = frozenset(
     {
@@ -158,15 +166,42 @@ _MANIFEST_NAMES = frozenset(
         "go.mod",
         "package.json",
         "cargo.toml",
+        "gemfile",
     }
 )
 _ARCH_DIR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("controllers", re.compile(r"(^|/)(controllers?|handlers?|views?)(/|$)", re.IGNORECASE)),
-    ("routes", re.compile(r"(^|/)(routes?|routers?)(/|$)", re.IGNORECASE)),
-    ("policies_auth", re.compile(r"(^|/)(polic(y|ies)|auth|middleware|security|guards?)(/|$)", re.IGNORECASE)),
-    ("events_broadcast", re.compile(r"(^|/)(events?|broadcast(ing)?|notifications?|listeners?|channels?|sockets?)(/|$)", re.IGNORECASE)),
-    ("jobs_commands", re.compile(r"(^|/)(jobs?|console/commands?|commands?|workers?|cron|tasks?)(/|$)", re.IGNORECASE)),
-    ("overrides", re.compile(r"(^|/)(overrides?|patches|forks?)(/|$)", re.IGNORECASE)),
+    (
+        "entrypoints",
+        re.compile(
+            r"(^|/)(controllers?|resources?|handlers?|endpoints?|api|routes?|routers?|servlets?|views?|broker|web)(/|$)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "auth_security",
+        re.compile(
+            r"(^|/)(polic(y|ies)|auth|middleware|security|guards?|filters?|acl|permissions?)(/|$)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "persistence_sinks",
+        re.compile(
+            r"(^|/)(storage|database|persistence|dao|repositories?|models?|templates?)(/|$)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "async_jobs",
+        re.compile(
+            r"(^|/)(jobs?|console/commands?|commands?|workers?|cron|tasks?|scheduler|events?|broadcast(ing)?|notifications?|listeners?|channels?|sockets?|mail)(/|$)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "overrides_custom",
+        re.compile(r"(^|/)(overrides?|patches|forks?|extensions?|plugins?)(/|$)", re.IGNORECASE),
+    ),
 )
 
 
@@ -200,6 +235,37 @@ def _extract_runtime_hints(repo: Path, manifests: list[str]) -> dict[str, Any]:
                 hints["java_version"] = m.group(1).strip()
         except OSError:
             pass
+
+    for gradle_name in ("build.gradle", "build.gradle.kts"):
+        if gradle_name in manifests and "java_version" not in hints:
+            try:
+                text = (repo / gradle_name).read_text(encoding="utf-8", errors="ignore")[:20000]
+                m = re.search(
+                    r"(?:JavaLanguageVersion\.of\(\s*(\d+)\s*\)|sourceCompatibility\s*=\s*['\"]?(?:JavaVersion\.VERSION_)?([0-9_.]+)['\"]?)",
+                    text,
+                )
+                if m:
+                    hints["java_version"] = (m.group(1) or m.group(2) or "").strip()
+            except OSError:
+                pass
+
+    db_hints: list[str] = []
+    for mrel in manifests[:6]:
+        try:
+            text = (repo / mrel).read_text(encoding="utf-8", errors="ignore")[:20000].lower()
+        except OSError:
+            continue
+        for db_key, marker in (
+            ("mysql", "mysql"),
+            ("postgres", "postgres"),
+            ("sqlite", "sqlite"),
+            ("h2", "com.h2database"),
+            ("redis", "redis"),
+        ):
+            if marker in text and db_key not in db_hints:
+                db_hints.append(db_key)
+    if db_hints:
+        hints["databases"] = db_hints
 
     if "go.mod" in manifests:
         try:
@@ -253,7 +319,7 @@ def scan_repo_profile(repository: Path) -> dict[str, Any]:
             if d not in _IGNORED_DIRS
             and _within_repo(repo, Path(root) / d) is not None
         )
-        if rel_root_str and len(rel_root.parts) <= 4:
+        if rel_root_str and len(rel_root.parts) <= 8:
             for bucket, pattern in _ARCH_DIR_PATTERNS:
                 if len(arch_dirs[bucket]) < 8 and pattern.search(rel_root_str):
                     arch_dirs[bucket].append(rel_root_str)
@@ -278,6 +344,7 @@ def scan_repo_profile(repository: Path) -> dict[str, Any]:
     top_langs = dict(lang_counts.most_common(6))
     arch_clean = {k: v for k, v in arch_dirs.items() if v}
     return {
+        "total_files": sum(lang_counts.values()),
         "languages": top_langs,
         "manifests": sorted(manifests)[:12],
         "dockerfiles": sorted(dockerfiles)[:6],

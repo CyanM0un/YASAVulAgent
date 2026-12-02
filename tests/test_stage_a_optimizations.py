@@ -92,11 +92,10 @@ class StageAOptimizationsTests(unittest.TestCase):
             self.assertEqual(profile["runtime_hints"]["php_constraint"], ">=8.1")
             self.assertTrue(profile["runtime_hints"]["vendor_committed"])
             self.assertEqual(profile["runtime_hints"]["php_autoloader"], "vendor/autoload.php")
-            self.assertIn("controllers", profile["architecture_dirs"])
-            self.assertIn("policies_auth", profile["architecture_dirs"])
-            self.assertIn("events_broadcast", profile["architecture_dirs"])
-            self.assertIn("jobs_commands", profile["architecture_dirs"])
-            self.assertIn("overrides", profile["architecture_dirs"])
+            self.assertIn("entrypoints", profile["architecture_dirs"])
+            self.assertIn("auth_security", profile["architecture_dirs"])
+            self.assertIn("async_jobs", profile["architecture_dirs"])
+            self.assertIn("overrides_custom", profile["architecture_dirs"])
 
     def test_scan_repo_profile_tolerates_malformed_json_shapes(self) -> None:
         for composer_payload, pkg_payload in (

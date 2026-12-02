@@ -36,9 +36,9 @@ def _body_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _validate_completed_or_partial(state: RunState) -> bool:
+def _latest_validate_stage(state: RunState) -> dict[str, Any] | None:
     recs = [item for item in state.get("stages", []) if item.get("name") == "validate"]
-    return bool(recs and recs[-1].get("status") in {"complete", "partial"})
+    return recs[-1] if recs else None
 
 
 def _is_eligible_for_report(finding: dict[str, Any]) -> bool:
@@ -86,6 +86,70 @@ def _clear_markdown_dir(directory: Path) -> None:
             item.unlink()
         except OSError:
             pass
+
+
+def _render_static_fallback_markdown(
+    *,
+    repository: Path,
+    findings: list[dict[str, Any]],
+    hardening: list[dict[str, Any]],
+    coverage_status: str,
+    validate_reason: str,
+) -> str:
+    """Render a clearly watermarked static audit fallback report when dynamic validation is blocked."""
+    severity_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+    ordered = sorted(
+        findings,
+        key=lambda f: (
+            0 if f.get("status") == "confirmed" else 1,
+            severity_rank.get(str(f.get("severity", "medium")).lower(), 3),
+            str(f.get("finding_id") or ""),
+        ),
+    )
+    lines = [
+        f"# Static Audit Fallback Report — {repository.name}",
+        "",
+        "> **IMPORTANT — STATIC EVIDENCE ONLY (NOT DYNAMICALLY VALIDATED)**",
+        f"> Dynamic validation did not complete (`{validate_reason or 'validate_blocked'}`).",
+        "> `submissions/` is intentionally empty; findings below are source-level audit evidence only.",
+        f"> Audit Coverage Status: `{coverage_status}` | Static Eligible Findings: **{len(ordered)}** | Hardening: **{len(hardening)}**",
+        "",
+    ]
+    for item in ordered:
+        lines.append(
+            f"## [{str(item.get('severity', 'medium')).upper()}] {item.get('title', '')} (`{item.get('finding_id', '')}` / `{item.get('cwe_id', '')}`)"
+        )
+        lines.append(
+            f"- **Static Status**: `{item.get('status', '')}` (confidence: `{item.get('static_confidence', '-')}`) | **Category**: `{item.get('category', '')}`"
+        )
+        lines.append(
+            f"- **Location**: `{item.get('file_path', '')}:{item.get('line_start', 0)}-{item.get('line_end', 0)}`"
+        )
+        lines.append(f"- **Description**: {item.get('description', '')}")
+        if item.get("static_rationale"):
+            lines.append(f"- **Verifier Rationale**: {item['static_rationale']}")
+        if item.get("counterevidence"):
+            lines.append(f"- **Counterevidence**: {item['counterevidence']}")
+        lines.append("")
+    if hardening:
+        lines.append("## Hardening / Low-Impact Notes")
+        for item in hardening:
+            lines.append(
+                f"- `{item.get('finding_id', '')}` [{item.get('cwe_id', '')}] "
+                f"`{item.get('file_path', '')}:{item.get('line_start', 0)}` — {item.get('title', '')}"
+            )
+        lines.append("")
+    return "\n".join(lines).strip() + "\n"
+
+
+def _audit_coverage_status(state: RunState) -> str:
+    audit_meta = state.get("audit") if isinstance(state.get("audit"), dict) else {}
+    if audit_meta and audit_meta.get("coverage_status"):
+        return str(audit_meta["coverage_status"])
+    recs = [item for item in state.get("stages", []) if item.get("name") == "audit"]
+    if not recs:
+        return "unknown"
+    return "full" if recs[-1].get("status") == "complete" else "partial"
 
 
 @trace_node("workflow.report")
@@ -145,16 +209,119 @@ def run_stage(
             return {**upd, "report": {"status": status, "report_file": str(report_file)}}
 
         if not confirmed:
-            upstream_ok = _validate_completed_or_partial(working_state)
-            status = "complete" if upstream_ok else "blocked"
-            reason = "no_confirmed_findings" if upstream_ok else "report_input"
-            message = (
-                "no confirmed findings to report"
-                if upstream_ok
-                else "report requires completed validation results"
-            )
+            latest_val = _latest_validate_stage(working_state)
+            val_status = str(latest_val.get("status") or "") if latest_val else ""
+            validate_complete = val_status == "complete"
+            static_eligible = [
+                f
+                for f in workspace.list_findings(statuses=("confirmed", "needs_validation"))
+                if f.get("validation_status") != "rejected"
+            ]
+            hardening_items = workspace.list_findings(statuses=("hardening",))
+            coverage_status = _audit_coverage_status(working_state)
+
+            if not validate_complete and settings.report_allow_static and static_eligible:
+                _clear_markdown_dir(submissions_dir)
+                val_reason = (
+                    str(latest_val.get("message") or f"validate_{val_status or 'blocked'}")
+                    if latest_val
+                    else "validate_not_run"
+                )
+                static_report_file = artifact_dir / "static-audit-report.md"
+                static_report_file.write_text(
+                    _render_static_fallback_markdown(
+                        repository=repository,
+                        findings=static_eligible,
+                        hardening=hardening_items,
+                        coverage_status=coverage_status,
+                        validate_reason=val_reason[:240],
+                    ),
+                    encoding="utf-8",
+                )
+                statically_confirmed_count = sum(1 for f in static_eligible if f.get("status") == "confirmed")
+                needs_validation_count = sum(1 for f in static_eligible if f.get("status") == "needs_validation")
+                evidence_tier = (
+                    "statically_confirmed" if statically_confirmed_count > 0 else "needs_validation"
+                )
+                status = "partial"
+                reason = (
+                    "static_fallback_validate_partial"
+                    if val_status == "partial"
+                    else "static_fallback_validate_blocked"
+                )
+                message = (
+                    f"report partial (static fallback): {len(static_eligible)} statically audited finding(s) "
+                    "exported to static-audit-report.md; submissions/ kept empty pending dynamic validation"
+                )
+                report_file = artifact_dir / "report.json"
+                atomic_write_json(
+                    report_file,
+                    {
+                        "status": status,
+                        "report_mode": "static_fallback",
+                        "evidence_tier": evidence_tier,
+                        "coverage_status": coverage_status,
+                        "stop_reason": reason,
+                        "static_report_file": str(static_report_file),
+                        "static_finding_count": len(static_eligible),
+                        "statically_confirmed_count": statically_confirmed_count,
+                        "needs_validation_count": needs_validation_count,
+                        "hardening_count": len(hardening_items),
+                        "items": [],
+                    },
+                )
+                usage.write(artifact_dir / "usage.json", stage_prefix="report", merge_existing=True)
+                upd = record_stage(
+                    "report",
+                    working_state,
+                    status=status,
+                    message=message,
+                    started_at=started_at,
+                    details={
+                        "report_file": str(report_file),
+                        "static_report_file": str(static_report_file),
+                        "report_mode": "static_fallback",
+                        "evidence_tier": evidence_tier,
+                        "coverage_status": coverage_status,
+                        "stop_reason": reason,
+                    },
+                )
+                return {
+                    **upd,
+                    "report": {
+                        "status": status,
+                        "report_file": str(report_file),
+                        "static_report_file": str(static_report_file),
+                        "report_mode": "static_fallback",
+                        "evidence_tier": evidence_tier,
+                        "coverage_status": coverage_status,
+                    },
+                }
+
+            if validate_complete or (val_status == "partial" and not static_eligible):
+                status = "complete"
+                reason = "no_confirmed_findings"
+                message = "no confirmed findings to report"
+            elif val_status == "partial":
+                status = "partial"
+                reason = "validate_partial_no_confirmed_findings"
+                message = "validate completed partially with no dynamically confirmed findings"
+            else:
+                status = "blocked"
+                reason = "report_input"
+                message = "report requires completed validation results"
             report_file = artifact_dir / "report.json"
-            atomic_write_json(report_file, {"status": status, "stop_reason": reason, "items": []})
+            atomic_write_json(
+                report_file,
+                {
+                    "status": status,
+                    "report_mode": "dynamic",
+                    "evidence_tier": "none",
+                    "coverage_status": coverage_status,
+                    "stop_reason": reason,
+                    "items": [],
+                },
+            )
             usage.write(artifact_dir / "usage.json", stage_prefix="report", merge_existing=True)
             upd = record_stage(
                 "report",
@@ -162,7 +329,11 @@ def run_stage(
                 status=status,
                 message=message,
                 started_at=started_at,
-                details={"report_file": str(report_file), "stop_reason": reason},
+                details={
+                    "report_file": str(report_file),
+                    "stop_reason": reason,
+                    "coverage_status": coverage_status,
+                },
             )
             return {**upd, "report": {"status": status, "report_file": str(report_file)}}
 
@@ -173,12 +344,24 @@ def run_stage(
                 workspace.update_advisory(finding_id=item["finding_id"], advisory={})
 
         route_scan = route_scanner.scan(repository)
-        # Keep unconfirmed candidates strictly as default/candidate instead of blindly claiming confirmed
-        selected_route = route_scanner.selection(
-            dict(route_scan.get("default_route") or {}),
-            route_scan,
-            language=settings.report_language,
-        )
+        primary_candidate = (route_scan.get("candidates") or [None])[0]
+        if isinstance(primary_candidate, dict):
+            normalized_route, _ = route_scanner.normalize_route(
+                primary_candidate,
+                route_scan,
+                language=settings.report_language,
+            )
+            selected_route = route_scanner.selection(
+                normalized_route,
+                route_scan,
+                language=settings.report_language,
+            )
+        else:
+            selected_route = route_scanner.selection(
+                dict(route_scan.get("default_route") or {}),
+                route_scan,
+                language=settings.report_language,
+            )
         workspace.set_kv("disclosure_route", selected_route)
 
         status, sessions_snap = run_coroutine(
@@ -542,7 +725,10 @@ def run_report(
         )
         return finalize_run_state(state, update, usage=usage)
     except Exception as error:
-        mark_failed(state, error)
+        try:
+            mark_failed(load_state(resolved), error)
+        except (OSError, TypeError, ValueError):
+            mark_failed(state, error)
         raise
     finally:
         session.close()

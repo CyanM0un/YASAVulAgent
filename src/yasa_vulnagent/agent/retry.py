@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, TypeVar
 
 
+logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
@@ -33,18 +35,41 @@ _RETRY_MARKERS = (
     "rate limit",
     "timeout",
     "timed out",
+    "connection error",
     "connection reset",
     "connection aborted",
+    "connection refused",
+    "remote protocol",
+    "server disconnected",
+    "eof occurred",
+    "broken pipe",
     "temporarily unavailable",
     "overloaded",
+)
+_RETRYABLE_EXCEPTION_NAMES = frozenset(
+    {
+        "APIConnectionError",
+        "APITimeoutError",
+        "RateLimitError",
+        "InternalServerError",
+        "ConnectError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "ReadError",
+        "WriteTimeout",
+        "PoolTimeout",
+        "RemoteProtocolError",
+        "NetworkError",
+        "TransportError",
+    }
 )
 
 
 @dataclass
 class RetryPolicy:
-    attempts: int = 3
-    base_delay: float = 0.5
-    max_delay: float = 4.0
+    attempts: int = 4
+    base_delay: float = 1.0
+    max_delay: float = 16.0
     tool_attempts: int = 1
 
     def model(self, call: Callable[[], T], *, deadline: float | None = None) -> T:
@@ -63,6 +88,14 @@ class RetryPolicy:
                 remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
                 if remaining is not None and remaining <= delay:
                     raise TimeoutError("model deadline reached during retry") from exc
+                logger.warning(
+                    "model_retry attempt=%s/%s delay=%.2fs error_type=%s error=%s",
+                    attempt + 1,
+                    self.attempts,
+                    delay,
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
                 time.sleep(delay)
         assert last is not None
         raise last
@@ -104,6 +137,14 @@ class RetryPolicy:
                 remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
                 if remaining is not None and remaining <= delay:
                     raise TimeoutError("model deadline reached during retry") from exc
+                logger.warning(
+                    "model_retry attempt=%s/%s delay=%.2fs error_type=%s error=%s",
+                    attempt + 1,
+                    self.attempts,
+                    delay,
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
                 await asyncio.sleep(delay)
         assert last is not None
         raise last
@@ -138,12 +179,20 @@ class RetryPolicy:
 
 
 def classify_model_error(error: Exception) -> str:
-    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
         return "retryable"
     status = _status_code(error)
     if status in {400, 401, 403}:
         return "fatal"
     if status in {408, 409, 425, 429, 500, 502, 503, 504}:
+        return "retryable"
+    for cls in type(error).__mro__:
+        if cls.__name__ in _RETRYABLE_EXCEPTION_NAMES:
+            return "retryable"
+    cause = getattr(error, "__cause__", None) or getattr(error, "__context__", None)
+    if isinstance(cause, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
+        return "retryable"
+    if cause is not None and any(cls.__name__ in _RETRYABLE_EXCEPTION_NAMES for cls in type(cause).__mro__):
         return "retryable"
     text = str(error).lower()
     if any(marker in text for marker in _FATAL_MARKERS):

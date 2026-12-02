@@ -677,17 +677,38 @@ class WorkspaceStore:
         rationale: str,
         counterevidence: str = "",
         needs_dynamic_validation: bool = False,
+        duplicate_of: str = "",
     ) -> dict[str, Any]:
-        if verdict not in {"confirmed", "needs_validation", "rejected"}:
-            return {"error": f"invalid verdict {verdict!r}; use confirmed, needs_validation, or rejected"}
+        clean_verdict = str(verdict or "").strip().lower()
+        clean_conf = str(confidence or "medium").strip().lower() or "medium"
+        if clean_verdict not in {"confirmed", "needs_validation", "hardening", "duplicate", "rejected"}:
+            return {
+                "error": (
+                    f"invalid verdict {verdict!r}; use confirmed, needs_validation, "
+                    "hardening, duplicate, or rejected"
+                )
+            }
+        demoted = False
+        effective_rationale = rationale
+        if clean_verdict == "confirmed" and clean_conf == "low":
+            clean_verdict = "needs_validation"
+            needs_dynamic_validation = True
+            demoted = True
+            effective_rationale = (
+                f"[auto-demoted from confirmed: low static confidence] {rationale}"
+            )[:3000]
+        if clean_verdict == "duplicate" and duplicate_of.strip():
+            effective_rationale = (
+                f"[duplicate_of={duplicate_of.strip()}] {effective_rationale}"
+            )[:3000]
         now = _utc_now()
         with self._lock:
-            if verdict == "rejected":
+            if clean_verdict in {"rejected", "duplicate", "hardening"}:
                 cur = self._conn.execute(
                     """
                     UPDATE findings SET
-                        status = 'rejected',
-                        static_verdict = 'rejected',
+                        status = ?,
+                        static_verdict = ?,
                         static_confidence = ?,
                         static_rationale = ?,
                         counterevidence = ?,
@@ -698,7 +719,7 @@ class WorkspaceStore:
                         updated_at = ?
                     WHERE finding_id = ?
                     """,
-                    (confidence, rationale, counterevidence, now, finding_id),
+                    (clean_verdict, clean_verdict, clean_conf, effective_rationale, counterevidence, now, finding_id),
                 )
             else:
                 cur = self._conn.execute(
@@ -714,12 +735,12 @@ class WorkspaceStore:
                     WHERE finding_id = ?
                     """,
                     (
-                        verdict,
-                        verdict,
-                        confidence,
-                        rationale,
+                        clean_verdict,
+                        clean_verdict,
+                        clean_conf,
+                        effective_rationale,
                         counterevidence,
-                        1 if (needs_dynamic_validation or verdict == "needs_validation") else 0,
+                        1 if (needs_dynamic_validation or clean_verdict == "needs_validation") else 0,
                         now,
                         finding_id,
                     ),
@@ -728,13 +749,23 @@ class WorkspaceStore:
             if cur.rowcount == 0:
                 return {"error": f"unknown finding_id: {finding_id}"}
         logger.info(
-            "workspace static_verdict id=%s verdict=%s confidence=%s needs_dynamic=%s",
+            "workspace static_verdict id=%s verdict=%s confidence=%s needs_dynamic=%s demoted=%s",
             finding_id,
-            verdict,
-            confidence,
-            bool(needs_dynamic_validation or verdict == "needs_validation"),
+            clean_verdict,
+            clean_conf,
+            bool(needs_dynamic_validation or clean_verdict == "needs_validation"),
+            demoted,
         )
-        return {"finding_id": finding_id, "status": verdict, "confidence": confidence}
+        out: dict[str, Any] = {
+            "finding_id": finding_id,
+            "status": clean_verdict,
+            "confidence": clean_conf,
+        }
+        if demoted:
+            out["demoted_from"] = "confirmed"
+        if duplicate_of.strip():
+            out["duplicate_of"] = duplicate_of.strip()
+        return out
 
     def update_validation(
         self,

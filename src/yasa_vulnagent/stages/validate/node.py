@@ -37,6 +37,7 @@ from .environment import (
 logger = logging.getLogger(__name__)
 
 _SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+_CONFIDENCE_ORDER = {"high": 0, "medium": 1, "low": 2, "": 3}
 _MAX_VALIDATE_FINDINGS = 10
 _VALID_BLOCKER_KINDS = frozenset(
     {"environment_limited", "orchestration_timeout", "harness_error", "threat_model_mismatch", "other"}
@@ -119,6 +120,7 @@ def _diversity_order_findings(findings: list[dict[str, Any]]) -> list[dict[str, 
         tier.sort(
             key=lambda f: (
                 _SEVERITY_ORDER.get(str(f.get("severity", "medium")).lower(), 3),
+                _CONFIDENCE_ORDER.get(str(f.get("static_confidence", "")).lower(), 3),
                 f["finding_id"],
             )
         )
@@ -440,6 +442,68 @@ async def _run_validate_async(
 
     if poc_pending:
         pending_poc_ids = {f["finding_id"] for f in poc_pending}
+        session_network = ""
+        session_containers: list[str] = []
+        persistent_target_name = ""
+
+        sidecars = env_state.get("sidecar_services") if isinstance(env_state.get("sidecar_services"), list) else []
+        startup_cmd = str(env_state.get("startup_command") or "").strip()
+        use_persistent = (
+            bool(settings.docker.allow_sidecar)
+            and bool(sidecars or startup_cmd)
+            and callable(getattr(docker, "create_internal_network", None))
+            and callable(getattr(docker, "start_container", None))
+            and callable(getattr(docker, "exec_in_container", None))
+        )
+        if use_persistent:
+            net_name = f"yasa-net-{run_id[-8:]}-{int(time.time()) % 10000}"
+            net_res = docker.create_internal_network(net_name, run_id=run_id)
+            if net_res.get("ok"):
+                session_network = net_name
+                all_started = True
+                for idx, svc in enumerate(sidecars):
+                    svc_alias = str(svc.get("name") or f"svc{idx + 1}").strip()
+                    cname = f"yasa-svc-{svc_alias}-{run_id[-6:]}"
+                    sres = docker.start_container(
+                        cname,
+                        str(svc["image"]),
+                        network=session_network,
+                        command=str(svc.get("command") or ""),
+                        env=svc.get("env") if isinstance(svc.get("env"), dict) else None,
+                        aliases=[svc_alias],
+                        run_id=run_id,
+                    )
+                    if sres.get("ok"):
+                        session_containers.append(cname)
+                    else:
+                        logger.warning("validate.sidecar start failed name=%s err=%s", svc_alias, sres.get("text", "")[:200])
+                        all_started = False
+                        break
+                if all_started:
+                    tname = f"yasa-target-{run_id[-8:]}"
+                    tres = docker.start_container(
+                        tname,
+                        image_tag,
+                        network=session_network,
+                        command=startup_cmd or "sleep infinity",
+                        aliases=["target", "app"],
+                        run_id=run_id,
+                    )
+                    if tres.get("ok"):
+                        session_containers.append(tname)
+                        persistent_target_name = tname
+                        logger.info(
+                            "validate.poc persistent_session network=%s target=%s sidecars=%s",
+                            session_network,
+                            persistent_target_name,
+                            len(sidecars),
+                        )
+                    else:
+                        logger.warning("validate.target persistent start failed: %s", tres.get("text", "")[:200])
+                if not persistent_target_name and callable(getattr(docker, "teardown_session", None)):
+                    docker.teardown_session(containers=session_containers, network=session_network)
+                    session_containers.clear()
+                    session_network = ""
 
         def get_poc_finding_detail(finding_id: str) -> dict[str, Any]:
             fid = finding_id.strip()
@@ -448,7 +512,10 @@ async def _run_validate_async(
             return workspace.get_finding(fid) or {"error": f"unknown finding_id: {fid}"}
 
         def run_in_container(command: str, timeout: int = 90) -> dict[str, Any]:
-            res = _call_run_in_container(docker, image_tag, command, timeout=timeout, run_id=run_id)
+            if persistent_target_name:
+                res = docker.exec_in_container(persistent_target_name, command, timeout=timeout)
+            else:
+                res = _call_run_in_container(docker, image_tag, command, timeout=timeout, run_id=run_id)
             receipt = workspace.record_execution(
                 stage="validate.poc",
                 image_tag=image_tag,
@@ -597,52 +664,56 @@ async def _run_validate_async(
             ensure_ascii=False,
             separators=(",", ":"),
         )
-        await poc_session.run_turn(
-            poc_prompt,
-            task_id="validate-poc",
-            stage_label="validate.poc",
-            deadline=poc_deadline,
-            max_rounds=max(20, len(poc_pending) * 8),
-            max_model_calls=max(28, len(poc_pending) * 10),
-            finalize_on_exhaustion=True,
-        )
-        # Warm continuation turns on the same cached session if any findings were skipped
-        for cont_idx in range(1, 3):
-            missing_poc = [f["finding_id"] for f in poc_pending if f["finding_id"] not in poc_recorded_ids]
-            if not missing_poc or (poc_deadline - time.monotonic()) <= 60.0:
-                break
-            logger.info(
-                "validate.poc warm_continuation attempt=%s/2 recorded=%s/%s missing=%s",
-                cont_idx,
-                len(poc_recorded_ids & pending_poc_ids),
-                len(poc_pending),
-                ",".join(missing_poc),
-            )
-            cont_prompt = json.dumps(
-                {
-                    "action": "continue_missing_pocs",
-                    "recorded_count": len(poc_recorded_ids & pending_poc_ids),
-                    "total_count": len(poc_pending),
-                    "missing_finding_ids": missing_poc,
-                    "instruction": (
-                        "Validate the remaining findings depth-first, one at a time: run a minimal container PoC "
-                        "via run_in_container and immediately call record_poc_result with the returned exec_ids "
-                        "(or record outcome='inconclusive' with a concrete reason if genuinely non-executable), "
-                        "then call agent_finish."
-                    ),
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            )
+        try:
             await poc_session.run_turn(
-                cont_prompt,
-                task_id=f"validate-poc-cont-{cont_idx}",
+                poc_prompt,
+                task_id="validate-poc",
                 stage_label="validate.poc",
                 deadline=poc_deadline,
-                max_rounds=max(12, len(missing_poc) * 5),
-                max_model_calls=max(16, len(missing_poc) * 6),
+                max_rounds=max(20, len(poc_pending) * 8),
+                max_model_calls=max(28, len(poc_pending) * 10),
                 finalize_on_exhaustion=True,
             )
+            # Warm continuation turns on the same cached session if any findings were skipped
+            for cont_idx in range(1, 3):
+                missing_poc = [f["finding_id"] for f in poc_pending if f["finding_id"] not in poc_recorded_ids]
+                if not missing_poc or (poc_deadline - time.monotonic()) <= 60.0:
+                    break
+                logger.info(
+                    "validate.poc warm_continuation attempt=%s/2 recorded=%s/%s missing=%s",
+                    cont_idx,
+                    len(poc_recorded_ids & pending_poc_ids),
+                    len(poc_pending),
+                    ",".join(missing_poc),
+                )
+                cont_prompt = json.dumps(
+                    {
+                        "action": "continue_missing_pocs",
+                        "recorded_count": len(poc_recorded_ids & pending_poc_ids),
+                        "total_count": len(poc_pending),
+                        "missing_finding_ids": missing_poc,
+                        "instruction": (
+                            "Validate the remaining findings depth-first, one at a time: run a minimal container PoC "
+                            "via run_in_container and immediately call record_poc_result with the returned exec_ids "
+                            "(or record outcome='inconclusive' with a concrete reason if genuinely non-executable), "
+                            "then call agent_finish."
+                        ),
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                await poc_session.run_turn(
+                    cont_prompt,
+                    task_id=f"validate-poc-cont-{cont_idx}",
+                    stage_label="validate.poc",
+                    deadline=poc_deadline,
+                    max_rounds=max(12, len(missing_poc) * 5),
+                    max_model_calls=max(16, len(missing_poc) * 6),
+                    finalize_on_exhaustion=True,
+                )
+        finally:
+            if (session_containers or session_network) and callable(getattr(docker, "teardown_session", None)):
+                docker.teardown_session(containers=session_containers, network=session_network)
         poc_snap = poc_session.snapshot()
         workspace.upsert_session(poc_snap)
         sessions_snap.append(poc_snap)
@@ -806,16 +877,24 @@ async def _run_validate_async(
             ensure_ascii=False,
             separators=(",", ":"),
         )
-        await ver_session.run_turn(
-            ver_prompt,
-            task_id=sid,
-            stage_label="validate.verify",
-            deadline=overall_deadline,
-            max_rounds=max(12, len(batch_findings) * 6),
-            max_model_calls=max(16, len(batch_findings) * 8),
-            finalize_on_exhaustion=True,
-        )
+        error_text = ""
+        try:
+            await ver_session.run_turn(
+                ver_prompt,
+                task_id=sid,
+                stage_label="validate.verify",
+                deadline=overall_deadline,
+                max_rounds=max(12, len(batch_findings) * 6),
+                max_model_calls=max(16, len(batch_findings) * 8),
+                finalize_on_exhaustion=True,
+            )
+        except Exception as exc:
+            error_text = str(exc)
+            ver_session.status = "failed"
+            logger.warning("validate verifier %s failed: %s", sid, exc)
         snap = ver_session.snapshot()
+        if error_text:
+            snap["error"] = error_text
         workspace.upsert_session(snap)
         return snap
 
@@ -891,7 +970,10 @@ def run_validate(
         )
         return finalize_run_state(state, update, usage=usage)
     except Exception as error:
-        mark_failed(state, error)
+        try:
+            mark_failed(load_state(resolved), error)
+        except (OSError, TypeError, ValueError):
+            mark_failed(state, error)
         raise
     finally:
         session.close()

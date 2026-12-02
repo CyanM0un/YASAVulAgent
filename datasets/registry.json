@@ -115,11 +115,11 @@
           ".py": 6
         }
       },
-      "cve_count": 4,
+      "cve_count": 3,
       "vuln_group_counts": {
         "injection": 1,
         "info_leak": 1,
-        "logic_auth": 2
+        "logic_auth": 1
       }
     },
     {
@@ -513,11 +513,11 @@
           ".php": 464
         }
       },
-      "cve_count": 9,
+      "cve_count": 8,
       "vuln_group_counts": {
         "injection": 2,
         "info_leak": 1,
-        "logic_auth": 6
+        "logic_auth": 5
       }
     },
     {

@@ -144,11 +144,22 @@ class DockerRuntime:
         res = self._exec(["info", "--format", "{{.ServerVersion}}"], timeout=15)
         if not res["ok"]:
             return {"available": False, "error": res.get("error") or res.get("text")[:400]}
-        local_images = self.list_local_images()
+        all_images = self.list_local_images()
+        clean_images: list[str] = []
+        managed_clutter: list[str] = []
+        for img in all_images:
+            low = img.lower()
+            if low.startswith("yasa-validate-") or "/arvo:" in low or low.startswith("arvolite-"):
+                managed_clutter.append(img)
+            else:
+                clean_images.append(img)
+        prioritized = [*clean_images, *managed_clutter][:30]
         return {
             "available": True,
             "server_version": res["text"].strip(),
-            "local_images": local_images[:30],
+            "local_images": prioritized,
+            "clean_base_images": clean_images[:20],
+            "managed_image_count": len(managed_clutter),
             "mirror": self.mirror,
             "build_timeout": self.build_timeout,
             "configured_build_arg_keys": sorted(self.build_args.keys()),
@@ -315,3 +326,83 @@ class DockerRuntime:
             on_timeout=_force_remove,
             redact_generic_assignments=False,
         )
+
+    def create_internal_network(self, name: str, *, run_id: str = "") -> dict[str, Any]:
+        """Create a Docker internal bridge network (blocks external internet while permitting sidecar traffic)."""
+        cmd = ["network", "create", "--internal", "--label", MANAGED_LABEL]
+        if run_id:
+            cmd.extend(["--label", f"yasa.run_id={run_id}"])
+        cmd.append(name)
+        return self._exec(cmd, timeout=20)
+
+    def remove_network(self, name: str) -> dict[str, Any]:
+        return self._exec(["network", "rm", name], timeout=20)
+
+    def start_container(
+        self,
+        name: str,
+        image_tag: str,
+        *,
+        network: str = "none",
+        command: str = "sleep infinity",
+        env: dict[str, str] | None = None,
+        aliases: list[str] | None = None,
+        run_id: str = "",
+    ) -> dict[str, Any]:
+        """Start a detached long-lived managed container for persistent PoC/sidecar execution."""
+        cmd = [
+            "run",
+            "-d",
+            "--init",
+            "--name",
+            name,
+            "--label",
+            MANAGED_LABEL,
+            "--network",
+            network,
+            "--memory",
+            self.memory,
+            "--cpus",
+            str(self.cpus),
+            "--pids-limit",
+            "256",
+        ]
+        if run_id:
+            cmd.extend(["--label", f"yasa.run_id={run_id}"])
+        for alias in aliases or []:
+            clean_alias = str(alias).strip()
+            if clean_alias:
+                cmd.extend(["--network-alias", clean_alias])
+        for key, val in sorted((env or {}).items()):
+            clean_k = str(key).strip()
+            if clean_k:
+                cmd.extend(["-e", f"{clean_k}={val}"])
+        cmd.append(image_tag)
+        if command and command.strip():
+            cmd.extend(["sh", "-lc", command])
+        return self._exec(cmd, timeout=60, redact_generic_assignments=False)
+
+    def exec_in_container(
+        self,
+        container_name: str,
+        command: str,
+        *,
+        timeout: int = 120,
+    ) -> dict[str, Any]:
+        """Run a command inside an already-running persistent validation container."""
+        return self._exec(
+            ["exec", container_name, "sh", "-lc", command],
+            timeout=timeout,
+            redact_generic_assignments=False,
+        )
+
+    def remove_container(self, container_name: str) -> dict[str, Any]:
+        return self._exec(["rm", "-f", container_name], timeout=20)
+
+    def teardown_session(self, *, containers: list[str], network: str = "") -> None:
+        """Best-effort cleanup of persistent validation containers and internal network."""
+        for cname in reversed(containers):
+            if cname:
+                self.remove_container(cname)
+        if network:
+            self.remove_network(network)
